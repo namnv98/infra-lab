@@ -11,6 +11,24 @@
   when: jenkins_install_source == 'online'
   register: java_apt
 
+# Máy trước đây cài offline: /usr/local/bin/java (→ /opt/java) đứng trước /usr/bin/java trong PATH →
+# gói Jenkins và job sẽ dùng nhầm JRE bundle. Gỡ symlink; /opt/java để lại (JVM cũ có thể còn chạy), xóa tay sau.
+- name: Offline java symlink
+  ansible.builtin.stat:
+    path: /usr/local/bin/java
+  register: local_java
+  when: jenkins_install_source == 'online'
+
+- name: Remove offline java symlink
+  ansible.builtin.file:
+    path: /usr/local/bin/java
+    state: absent
+  when:
+    - jenkins_install_source == 'online'
+    - local_java.stat.islnk | default(false)
+    - local_java.stat.lnk_target is search('^/opt/java/')
+  register: java_unlink
+
 # ---------------- Offline: JRE từ bundle ----------------
 - name: Java from bundle (offline)
   when: jenkins_install_source == 'offline'
@@ -92,4 +110,4 @@
 
 - name: Java changed? (controller dùng để quyết định restart)
   ansible.builtin.set_fact:
-    jenkins_java_changed: "{{ java_apt is changed or java_unpack is changed }}"
+    jenkins_java_changed: "{{ java_apt is changed or java_unpack is changed or java_unlink is changed }}"

@@ -5,6 +5,20 @@
 - name: Install from apt (online)
   when: jenkins_install_source == 'online'
   block:
+    # Máy trước đây cài offline: unit /etc/systemd/system/jenkins.service của offline che unit của gói → gỡ
+    - name: Offline unit present? (máy chuyển từ offline sang)
+      ansible.builtin.command: grep -q 'unit cho chế độ offline' /etc/systemd/system/jenkins.service
+      register: offline_unit
+      changed_when: false
+      failed_when: false
+
+    - name: Remove offline unit
+      ansible.builtin.file:
+        path: /etc/systemd/system/jenkins.service
+        state: absent
+      when: offline_unit.rc == 0
+      notify: Restart pending
+
     - name: python3-debian (cần cho deb822_repository)
       ansible.builtin.apt:
         name: python3-debian
@@ -26,6 +40,21 @@
         update_cache: true
       notify: Restart pending
 
+    # war của gói bị thay (vd. từng chạy offline, ghi war bundle đè lên) → cài lại gói để war khớp version gói
+    - name: Package files intact? (dpkg --verify)
+      ansible.builtin.command: dpkg --verify jenkins
+      register: pkg_verify
+      changed_when: false
+      failed_when: false
+
+    - name: Reinstall package (war bị thay)
+      ansible.builtin.command: apt-get install -y --reinstall jenkins
+      environment:
+        DEBIAN_FRONTEND: noninteractive
+      when: jenkins_war in pkg_verify.stdout
+      changed_when: true
+      notify: Restart pending
+
 # ---------------- Offline: jenkins.war từ bundle (mọi distro systemd) ----------------
 - name: Install from bundle (offline)
   when: jenkins_install_source == 'offline'
@@ -45,6 +74,30 @@
           Controller thiếu fontconfig/font → Jenkins sẽ không khởi động được. Cài gói 'fontconfig'
           (kéo theo font) từ mirror nội bộ / ISO, ví dụ `apt install fontconfig` hoặc `dnf install fontconfig`, rồi chạy lại.
         quiet: true
+
+    # Máy trước đây cài online: gói jenkins sở hữu jenkins.war (apt upgrade sẽ ghi đè war bundle) và repo apt
+    # cần internet → gỡ gói (remove, không purge: JENKINS_HOME giữ nguyên) + repo.
+    - name: Jenkins package installed? (máy chuyển từ online sang)
+      ansible.builtin.command: dpkg-query -W -f='${Status}' jenkins
+      register: jenkins_pkg
+      changed_when: false
+      failed_when: false
+      when: ansible_facts.os_family == 'Debian'
+
+    - name: Remove Jenkins package + apt repo
+      when: "'install ok installed' in (jenkins_pkg.stdout | default(''))"
+      block:
+        - name: Remove package (keeps JENKINS_HOME)
+          ansible.builtin.apt:
+            name: jenkins
+            state: absent
+          notify: Restart pending
+
+        - name: Remove apt repo
+          ansible.builtin.file:
+            path: "{{ item }}"
+            state: absent
+          loop: [/etc/apt/sources.list.d/jenkins.sources, /etc/apt/keyrings/jenkins.asc]
 
     - name: Group jenkins
       ansible.builtin.group:

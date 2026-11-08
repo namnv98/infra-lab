@@ -26,6 +26,8 @@ jenkins_controller_executors: 2       # chỉ dùng ở chế độ standalone; 
 # Nâng Jenkins + mọi plugin lên bản mới nhất (online). Mặc định chỉ cài cái còn thiếu, không đụng bản đang chạy.
 # Dùng 1 lần: ./install.sh -e jenkins_upgrade=true   (offline: đổi jenkins_version, chạy lại bundle.yml)
 jenkins_upgrade: false
+# Offline: plugin đang cài mới hơn bản trong bundle thì dừng lại. true = chấp nhận hạ cấp.
+jenkins_allow_plugin_downgrade: false
 
 jenkins_plugin_manager_version: 2.16.0
 jenkins_plugins:

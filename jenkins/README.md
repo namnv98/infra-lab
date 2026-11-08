@@ -26,6 +26,7 @@ cp inventory.example.ini inventory.ini   # sửa IP/user các VM
 | Đổi mật khẩu admin | Sửa `credentials/jenkins_admin_password` → `./install.sh` (reload) |
 | Thêm plugin | Thêm vào `jenkins_plugins` → `./install.sh` (restart). Offline: chạy lại `bundle.yml` trước. |
 | Cài offline | Trên máy có internet: `ansible-playbook bundle.yml` → mang `bundle/` sang → đặt `jenkins_install_source: offline` → `./install.sh` |
+| Đổi online ↔ offline trên máy đang chạy | Đổi `jenkins_install_source` → `./install.sh`. `JENKINS_HOME` (job, cấu hình) giữ nguyên. Sang **offline**: gỡ gói `jenkins` và repo apt, cài war và unit từ bundle. Nếu bundle có plugin **cũ hơn** bản đang cài thì dừng lại; khi đó build lại bundle hoặc chạy với `-e jenkins_allow_plugin_downgrade=true`. Sang **online**: gỡ unit offline và `/usr/local/bin/java`, cài lại gói. `/opt/java` được để lại, xoá tay khi không còn dùng. |
 | Nâng Jenkins + plugin | online: `./install.sh -e jenkins_upgrade=true` (apt lấy bản LTS mới, plugin manager nâng mọi plugin) → restart · offline: đổi `jenkins_version`, chạy lại `bundle.yml` → `./install.sh`. Chạy thường (không có cờ) **không** nâng gì. |
 
 Restart hay reload được quyết định tự động (`roles/jenkins_controller/tasks/configure.yml`):
@@ -56,11 +57,13 @@ bundle.yml                     tạo bundle offline (JRE, jenkins.war, plugin + 
 roles/
   jenkins_common/              Java + git + fontconfig (dùng chung controller và agent)
   jenkins_controller/
-    tasks/main.yml             play 2: common → install → plugins → SSH key
-    tasks/install.yml          online (apt) / offline (war + unit) + drop-in systemd
+    tasks/main.yml             play 2: (offline) kiểm tra hạ cấp plugin → common → install → plugins → SSH key
+    tasks/offline_check.yml    offline: bundle có plugin cũ hơn bản đang cài → dừng trước mọi thay đổi
+    tasks/install.yml          online (apt) / offline (war + unit), dọn phần của chế độ kia + drop-in systemd
     tasks/plugins.yml          online (plugin manager) / offline (plugins.tar.gz)
     tasks/configure.yml        play 4: known_hosts → JCasC → restart/reload → kiểm tra
     handlers/main.yml          "Restart pending" → ghi file dấu
+    files/plugin_downgrades.py so version plugin trong bundle với plugin đang cài
     templates/                 jenkins.yaml.j2 (JCasC), override.conf.j2 (drop-in), jenkins.service.j2 (offline)
   jenkins_agent/               play 3: user jenkins + authorized_keys
 credentials/, bundle/          sinh ra, gitignore
@@ -85,7 +88,6 @@ credentials/, bundle/          sinh ra, gitignore
 - Online chỉ chạy trên Ubuntu/Debian có gói `openjdk-21-jre-headless` (Ubuntu 22.04+, Debian 13+). **Debian 12 chỉ có Java 17**, nên phải dùng offline hoặc đặt `jenkins_java_package`.
 - Offline: bundle không chứa gói OS. Bộ cài thử cài `git` và `fontconfig` qua package manager (nếu VM có mirror nội bộ). Nếu không được: agent thiếu git chỉ bị **cảnh báo**, còn controller thiếu fontconfig thì bộ cài **dừng**, vì Jenkins không khởi động được nếu không có font. Image tối giản như Debian 12 trên GCE không có sẵn fontconfig.
 - Bộ cài chỉ **thêm** plugin, không gỡ plugin. Muốn nâng thì dùng `jenkins_upgrade` (xem bảng thao tác).
-- Không hỗ trợ đổi một máy đang cài online sang offline (hoặc ngược lại): war và unit của hai kiểu cài sẽ đè nhau. Muốn đổi thì cài lên máy mới.
 - Bỏ agent khỏi inventory thì node và known_hosts trên controller được dọn, nhưng `authorized_keys` trên máy agent cũ vẫn còn, vì bộ cài không còn quản lý máy đó.
 - Offline: mỗi bản JRE nằm ở `/opt/java/<tên bản>`, còn `/opt/java/jre-21` là symlink trỏ tới bản đang dùng (và `/usr/local/bin/java` trỏ vào đó). Khi đổi JRE, agent đang chạy vẫn giữ bản cũ cho tới lần kết nối lại. Bản cũ không bị xoá, xoá tay khi không còn dùng.
 - Firewall (port 8080, SSH controller → agent) không nằm trong bộ cài.

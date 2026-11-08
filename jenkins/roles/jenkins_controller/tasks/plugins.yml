@@ -60,6 +60,7 @@
         src: "{{ jenkins_bundle_dir }}/{{ jenkins_bundle.plugins_archive }}"
         dest: /var/cache/jenkins/plugins.tar.gz
         mode: "0644"
+    # (đã kiểm tra hạ cấp plugin ở đầu install.yml, trước mọi thay đổi)
 
     # unarchive (tar) tự so khác biệt → chỉ "changed" khi có plugin mới / khác
     - name: Unpack plugins

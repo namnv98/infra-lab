@@ -3,6 +3,10 @@
 # Task nào làm Jenkins phải restart thì `notify: Restart pending` → handler tạo file jenkins_restart_marker.
 # configure.yml thấy file đó thì restart rồi xóa. Chưa restart ở đây vì Jenkins chỉ boot đúng khi đã có JCasC.
 
+- name: Offline pre-check (plugin downgrade)
+  ansible.builtin.import_tasks: offline_check.yml
+  when: jenkins_install_source == 'offline'
+
 - name: Java, git
   ansible.builtin.include_role:
     name: jenkins_common

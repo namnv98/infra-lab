@@ -1,0 +1,28 @@
+# Offline, chạy ĐẦU TIÊN (trước Java, gỡ gói, war, unit): bundle có làm hạ cấp plugin đang cài không?
+# Fail ở đây thì máy giữ nguyên như cũ.
+- name: Cache dir
+  ansible.builtin.file:
+    path: /var/cache/jenkins
+    state: directory
+    mode: "0755"
+
+- name: Copy plugins archive
+  ansible.builtin.copy:
+    src: "{{ jenkins_bundle_dir }}/{{ jenkins_bundle.plugins_archive }}"
+    dest: /var/cache/jenkins/plugins.tar.gz
+    mode: "0644"
+
+- name: Plugins the bundle would downgrade
+  ansible.builtin.script:
+    cmd: plugin_downgrades.py /var/cache/jenkins/plugins.tar.gz {{ jenkins_home }}/plugins
+    executable: "{{ ansible_facts.python.executable }}"
+  register: plugin_downgrades
+  changed_when: false
+
+- name: Bundle must not downgrade plugins
+  ansible.builtin.assert:
+    that: (plugin_downgrades.stdout | from_json) | length == 0 or jenkins_allow_plugin_downgrade | bool
+    fail_msg: >-
+      Bundle cũ hơn plugin đang cài: {{ plugin_downgrades.stdout | from_json | join(', ') }}.
+      Chạy lại bundle.yml (lấy bản mới) hoặc chấp nhận hạ cấp: -e jenkins_allow_plugin_downgrade=true
+    quiet: true

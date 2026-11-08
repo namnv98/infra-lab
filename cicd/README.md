@@ -35,14 +35,23 @@ dev push ─▶ GitLab namnv-group1/<repo> ──(Jenkins quét mỗi 1 phút)�
 
 ## Làm việc hằng ngày
 
-- **Đổi code:** push lên repo. Nhánh khác `main` chỉ test và build. Nhánh `main` thì sau khoảng 5 phút staging tự cập nhật.
-- **Lên production:** merge MR "Promote production: <service> …" trong `demo-gitops`.
-- **Đổi thư viện:** push `demo-lib` lên `main` để deploy SNAPSHOT mới. Backend nhận bản mới ở lần build sau (`mvn -U`). Khi phát hành chính thức, bỏ `-SNAPSHOT` trong pom → deploy vào `maven-releases`, rồi tăng version trong backend.
-- **Service mới:** repo source có Dockerfile (stage `test`) và `Jenkinsfile` gồm `@Library('cicd-lib') _` cộng `servicePipeline(name: '<svc>')`. Thêm chart `helm-charts/<svc>/`, rồi `envs/<env>/<svc>.yaml` và `argocd/<svc>-<env>.yaml` trong `demo-gitops`. Tạo job Multibranch trong Jenkins và bật deploy key `jenkins` cho repo.
-- **Sửa chart:** sửa `helm-charts/<service>`, **tăng `version`** trong `Chart.yaml` rồi merge vào `main`. Jenkins đẩy chart lên Nexus; version đã có thì không ghi đè được. Sau đó đổi `targetRevision` trong `demo-gitops/argocd/<svc>-staging.yaml`, chạy thử, rồi đổi production qua MR.
-- **Rollback:** revert commit tương ứng trong `demo-gitops/envs/` (image) hoặc `argocd/` (chart).
+| Sự kiện | Jenkins | Môi trường |
+|---|---|---|
+| Push nhánh khác / MR | test + build image (không push) | — |
+| Merge vào `main` | test → build image `<commit>` → push Nexus → sửa `envs/dev/<svc>.yaml` | **dev** tự sync |
+| Tag `vX.Y.Z-rc.N` | **không build lại**: gắn tag `X.Y.Z-rc.N` cho image `<commit>` → sửa `envs/staging/` → mở MR production | **staging (UAT)** tự sync |
+| Merge MR *Promote production* | — | **production**: vào Argo CD xem diff, bấm **Sync** |
+| Tag `vX.Y.Z` (bản chính thức) | gắn tag `X.Y.Z` cho cùng image, không deploy | đánh dấu bản phát hành |
+| Chart mới (`helm-charts`, tăng version) | đẩy lên Nexus → sửa `chartVersion` ở `envs/dev/` → mở MR staging + production | dev tự sync |
+
+- **Ví dụ lên UAT:** `git tag -a v1.4.0-rc.1 -m "…" <commit đã chạy ổn trên dev> && git push origin v1.4.0-rc.1`.
+- **Service mới:** repo source có Dockerfile (stage `test`) và `Jenkinsfile` với `servicePipeline(name: '<svc>')`; thêm chart `helm-charts/<svc>/`; thêm `demo-gitops/envs/{dev,staging,production}/<svc>.yaml` (ApplicationSet tự tạo app); tạo job Multibranch (bật build tag).
+- **Rollback:** revert commit trong `demo-gitops/envs/<env>/`. Production nhớ bấm Sync.
 
 ## Credential (không nằm trong repo)
+
+Credential của Jenkins được **khai báo qua JCasC** ở `/etc/jenkins/casc/cicd-credentials.yaml` (bí mật đọc từ `/etc/jenkins/secrets/`). Tạo tay qua giao diện hay script thì JCasC sẽ **xoá** khi Jenkins restart.
+
 
 | Gì | Ở đâu |
 |---|---|

@@ -11,6 +11,11 @@ spec:
   template:
     metadata:
       labels: {{- include "ws.labels" . | nindent 8 }}
+      {{- if or .Values.config .Values.configFiles }}
+      annotations:
+        # đổi config → checksum đổi → pod khởi động lại để nhận cấu hình mới
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+      {{- end }}
     spec:
       securityContext:
         runAsNonRoot: true
@@ -25,6 +30,15 @@ spec:
             {{- range $k, $v := .Values.extraEnv }}
             - { name: {{ $k }}, value: {{ $v | quote }} }
             {{- end }}
+            {{- if and .Values.configFiles .Values.configFilesEnv }}
+            {{- range $k, $v := .Values.configFilesEnv }}
+            - { name: {{ $k }}, value: {{ $v | quote }} }
+            {{- end }}
+            {{- end }}
+          {{- if .Values.config }}
+          envFrom:
+            - configMapRef: { name: {{ .Values.name }}-env }
+          {{- end }}
           ports:
             - { name: http, containerPort: {{ .Values.containerPort }} }
           {{- if gt (int .Values.probes.startupSeconds) 0 }}
@@ -39,5 +53,12 @@ spec:
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
+            {{- if .Values.configFiles }}
+            - { name: config-files, mountPath: {{ .Values.configMountPath }}, readOnly: true }
+            {{- end }}
       volumes:
         - { name: tmp, emptyDir: {} }
+        {{- if .Values.configFiles }}
+        - name: config-files
+          configMap: { name: {{ .Values.name }}-files }
+        {{- end }}

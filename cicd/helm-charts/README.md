@@ -7,7 +7,7 @@ Helm chart của **từng service**, lưu tập trung ở repo này. Repo source
 | `demo-backend/` | Spring Boot API (`/api`, actuator probes, UID 10001) |
 | `demo-frontend/` | React + nginx (`/`, UID 101) |
 
-Mỗi chart độc lập, có đủ template Deployment, Service, Ingress.
+Mỗi chart độc lập, có đủ template Deployment, Service, Ingress, ConfigMap. Từ 0.4.0: `config` (biến môi trường) và `configFiles` (file mount ở `configMountPath`); khai báo theo môi trường trong `demo-gitops/envs/`.
 
 **Thêm service:** copy một chart có sẵn sang thư mục mới, đổi `name` trong `Chart.yaml` và `values.yaml`.
 

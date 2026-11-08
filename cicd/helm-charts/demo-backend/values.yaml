@@ -23,3 +23,9 @@ ingress:
 resources:
   requests: { cpu: 50m, memory: 256Mi }
   limits: { memory: 512Mi }
+# Cấu hình app (ghi đè theo môi trường trong demo-gitops/envs/<env>/demo-backend.yaml). KHÔNG đặt mật khẩu/token ở đây.
+config: {}                # biến môi trường, vd. { LOGGING_LEVEL_VN_NAMNV: DEBUG }
+configFiles: {}           # file, vd. { application.yaml: "app:\n  feature-x: true\n" } → /config/application.yaml
+configMountPath: /config
+configFilesEnv:           # chỉ thêm khi có configFiles: Spring đọc thêm file trong /config/
+  SPRING_CONFIG_ADDITIONAL_LOCATION: "optional:file:/config/"

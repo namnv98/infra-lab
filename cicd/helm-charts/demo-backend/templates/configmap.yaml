@@ -1,0 +1,25 @@
+{{- /* config: biến môi trường (envFrom). configFiles: file mount vào .Values.configMountPath. Khai báo trong demo-gitops/envs/<env>/<svc>.yaml */}}
+{{- if .Values.config }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.name }}-env
+  labels: {{- include "ws.labels" . | nindent 4 }}
+data:
+  {{- range $k, $v := .Values.config }}
+  {{ $k }}: {{ $v | toString | quote }}
+  {{- end }}
+{{- end }}
+{{- if .Values.configFiles }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Values.name }}-files
+  labels: {{- include "ws.labels" . | nindent 4 }}
+data:
+  {{- range $f, $content := .Values.configFiles }}
+  {{ $f }}: |
+    {{- $content | nindent 4 }}
+  {{- end }}
+{{- end }}

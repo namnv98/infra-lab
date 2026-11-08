@@ -23,3 +23,8 @@ ingress:
 resources:
   requests: { cpu: 10m, memory: 32Mi }
   limits: { memory: 128Mi }
+# Cấu hình (ghi đè theo môi trường trong demo-gitops/envs/<env>/demo-frontend.yaml). KHÔNG đặt mật khẩu/token ở đây.
+config: {}                # biến môi trường cho container
+configFiles: {}           # file mount vào configMountPath, vd. { config.json: '{"apiBase":"/api"}' }
+configMountPath: /usr/share/nginx/html/config    # SPA đọc /config/config.json lúc chạy
+configFilesEnv: {}

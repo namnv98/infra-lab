@@ -1,0 +1,87 @@
+LUỒNG CI/CD — demo (GitLab namnv-group1 + Jenkins + Nexus + k3s/Argo CD)
+
+1. Thành phần
+- gitlab (namnv-group1):
+  demo-backend, demo-frontend : code service (Dockerfile + Jenkinsfile), KHÔNG chứa gì về deploy
+  demo-lib                    : thư viện maven (jar)
+  helm-charts                 : helm chart của từng service, lưu tập trung (demo-backend/, demo-frontend/)
+  demo-gitops                 : trạng thái deploy của các môi trường (envs/dev, envs/staging, envs/production)
+  jenkins-shared-lib          : các hàm pipeline dùng chung (servicePipeline, mavenLibPipeline, helmChartPipeline)
+- jenkins : quét gitlab mỗi 1 phút (multibranch), có nhánh / tag mới thì tự build
+- nexus   : docker registry (10.50.16.3:8082), maven (snapshots / releases), helm (helm-hosted)
+- argocd  : đọc demo-gitops mỗi ~3 phút, lấy chart từ nexus + values trong gitops rồi deploy lên k3s
+            mỗi file envs/<env>/<svc>.yaml = 1 app "<svc>-<env>" (ApplicationSet tự tạo), namespace demo-<env>
+
+2. Hai version trong 1 file envs/<env>/<svc>.yaml
+  image.tag     version của CODE  (đổi mỗi lần build code)        -> jenkins tự sửa
+  chartVersion  version của KHUÔN DEPLOY (helm chart, đổi hiếm)   -> jenkins tự sửa
+  -> mỗi commit trong demo-gitops = 1 bản phát hành (code + khuôn), muốn biết môi trường đang chạy gì thì xem file này
+
+3. Luồng triển khai service (demo-backend, demo-frontend)
+dev (k8s, namespace demo-dev)
+1. dev merge code vào nhánh main -> jenkins quét thấy (tối đa ~1 phút)
+2. jenkins chạy test, build image, đặt tên theo id commit (vd: demo-backend:3c591f57) rồi đẩy lên nexus
+3. jenkins ghi tag mới vào repo gitops (envs/dev/<svc>.yaml, dòng image.tag) và push thẳng vào main
+4. argocd thấy gitops thay đổi -> lấy chart từ nexus + values trong envs/dev -> tự deploy lên dev
+-> nhánh khác / MR: jenkins chỉ test + build để kiểm tra, không push image, không deploy
+
+uat (k8s, namespace demo-staging)
+1. dev test ổn trên dev -> tạo tag trên commit đó, dạng vX.Y.Z-rc.N, vd: v0.1.0-rc.1
+-> jenkins chỉ build tag tạo trong vòng 1 ngày
+2. jenkins KHÔNG build lại: lấy image đã build ở dev (demo-backend:<commit>) gắn thêm tên 0.1.0-rc.1 rồi đẩy lên nexus
+-> cùng 1 image (cùng digest) với bản đã chạy ở dev; nếu chưa có (commit chưa qua main) thì mới build
+3. jenkins ghi version mới vào repo gitops (envs/staging) và push thẳng
+4. argocd thấy gitops thay đổi -> lấy chart từ nexus + values trong envs/staging -> tự deploy lên uat
+5. cùng lúc đó jenkins mở sẵn 1 merge request lên prod: nhánh promote/production-<svc>-0.1.0-rc.1
+-> UAT lỗi thì sửa code, merge main, đánh tag rc tiếp theo (v0.1.0-rc.2), MR cũ đóng đi
+
+prod (k8s, namespace demo-production)
+1. uat deploy xong và chạy ổn
+2. người triển khai vào gitlab, xem và merge MR promote/production-... (MR chỉ sửa envs/production/<svc>.yaml)
+-> dùng đúng image đang chạy ở uat, không build lại
+-> nên bật protected branch cho main của demo-gitops để chỉ người có quyền được merge (CHƯA bật)
+3. argocd báo app <svc>-production OutOfSync nhưng không tự deploy (prod tắt auto sync)
+4. khi muốn lên prod, người có quyền vào argocd xem diff, bấm sync
+5. (tuỳ chọn) đánh tag vX.Y.Z (vd: v0.1.0) để đánh dấu bản phát hành -> jenkins gắn thêm tên 0.1.0 cho image, không deploy
+
+4. Luồng helm chart (khi sửa khuôn deploy: probe, resource, volume, ingress, khung file config...)
+-> sửa code service KHÔNG cần build lại chart
+1. sửa chart trong repo helm-charts, TĂNG version trong Chart.yaml (vd: 0.7.0 -> 0.8.0), merge vào main
+-> nhánh khác / MR: jenkins chỉ lint + template để kiểm tra
+2. jenkins đóng gói chart, đẩy lên nexus helm-hosted
+-> version đã có trên nexus: nội dung giống thì bỏ qua, khác thì báo lỗi (phải tăng version)
+3. jenkins sửa chartVersion trong envs/dev/<svc>.yaml và push thẳng -> argocd tự deploy dev
+4. jenkins mở 2 MR: promote/staging-<svc>-chart-0.8.0 và promote/production-<svc>-chart-0.8.0
+5. merge MR staging -> uat tự deploy; ổn thì merge MR production -> vào argocd bấm sync
+
+5. Cấu hình và secret (cùng nằm trong envs/<env>/<svc>.yaml)
+- config:   biến môi trường riêng của service theo môi trường -> ConfigMap <svc>-env
+- app:      giá trị điền vào khung file config trong chart (helm-charts/<svc>/config/*) -> ConfigMap <svc>-files, mount vào /config
+- secrets:  giá trị ĐÃ MÃ HOÁ bằng sealed secrets -> Secret <svc>-secret
+            tạo bằng: scripts/seal.sh <env> <svc> DB_PASSWORD (nhập giá trị ẩn), dán kết quả vào secrets:
+            git không chứa giá trị thật; bản mã hoá chỉ dùng được đúng môi trường + service đó
+- giá trị giống nhau ở mọi môi trường thì để mặc định trong values.yaml của chart, không lặp lại ở gitops
+- đổi config / app / secrets -> pod tự khởi động lại (checksum)
+- lên uat / prod: copy giá trị config cần thiết sang envs/staging, envs/production; secret phải seal lại cho từng môi trường
+
+6. Lib (demo-lib, chỉ build jar, không docker)
+1. nhánh khác / MR: jenkins chạy mvn verify (test)
+2. merge vào main -> jenkins chạy mvn deploy lên nexus
+-> version trong pom.xml có -SNAPSHOT (vd: 1.0.0-SNAPSHOT) -> maven-snapshots (đẩy đè được)
+-> version không có -SNAPSHOT (vd: 1.0.0) -> maven-releases (mỗi version chỉ đẩy được 1 lần)
+3. chốt bản chính thức: sửa pom.xml bỏ -SNAPSHOT, merge main; sau đó tăng lên version SNAPSHOT tiếp theo
+-> (CHƯA làm: phát hành theo tag git, chặn service dùng SNAPSHOT khi lên uat / prod)
+4. service muốn dùng lib mới thì sửa version trong pom.xml của service
+-> lên uat, prod chỉ nên dùng bản chính thức, không dùng snapshot
+
+7. Rollback (tất cả là revert commit trên repo demo-gitops)
+dev  : revert commit trong envs/dev -> argocd tự deploy lại bản cũ
+uat  : revert commit trong envs/staging -> argocd tự deploy lại bản cũ
+prod : revert commit trong envs/production (hoặc sửa image.tag / chartVersion về bản cũ), vào argocd bấm sync
+-> revert 1 commit là lùi cả image.tag và chartVersion về đúng trạng thái trước đó
+-> image và chart cũ vẫn còn trên nexus nên không phải build lại
+
+8. Thời gian
+- merge main -> chạy trên dev: ~3-5 phút (jenkins quét 1 phút + build ~40 giây + argocd quét 3 phút)
+- tag rc -> chạy trên uat: ~2-4 phút (không build lại)
+- muốn nhanh hơn: bật webhook gitlab -> jenkins và argocd (chưa làm)

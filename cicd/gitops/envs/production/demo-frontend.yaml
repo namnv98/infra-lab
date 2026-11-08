@@ -1,6 +1,7 @@
 # demo-frontend — production: chỉ những gì khác giữa các môi trường (mặc định trong helm-charts/demo-frontend).
 # Dòng "  tag:" do Jenkins cập nhật — giữ nguyên định dạng.
 env: production
+chartVersion: 0.1.0
 replicaCount: 2
 image:
   tag: "6630d218"

@@ -1,17 +1,25 @@
 # demo-gitops
 
-Trạng thái mong muốn của các service demo trên k3s. Argo CD theo dõi repo này; **không sửa cụm bằng tay**.
+Trạng thái mong muốn của các service trên k3s. Argo CD theo dõi repo này; **không sửa cụm bằng tay**.
 
 ```
-envs/<env>/<service>.yaml      values từng service / môi trường. Jenkins sửa dòng "tag:"
-                                 staging    — commit thẳng sau mỗi build main
-                                 production — MR "Promote …"; merge = deploy
-argocd/                        AppProject + Application <service>-<env>: chart <service>@<version> từ Nexus
-                                 + values ở envs/ (Argo CD tự quản lý qua demo-root)
-bootstrap/root.yaml            áp dụng 1 lần lên cụm
+envs/<env>/<service>.yaml   MỘT file = MỘT Application "<service>-<env>" (ApplicationSet demo-services tự tạo)
+                              chartVersion  chart <service> trên Nexus helm-hosted (Jenkins nâng khi chart mới)
+                              image.tag     image của service (Jenkins cập nhật)
+                              còn lại       giá trị riêng môi trường (env, replicas, ingress.host…)
+argocd/applicationset.yaml  sinh Application từ envs/*/*.yaml
+argocd/project.yaml         AppProject demo: chỉ repo này + Nexus helm-hosted, chỉ namespace demo-*
+bootstrap/root.yaml         áp dụng 1 lần lên cụm (app-of-apps)
 ```
 
-Cùng một host cho mỗi môi trường: `/` → demo-frontend, `/api` → demo-backend.
-Chart của từng service nằm tập trung ở repo `helm-charts`, phát hành lên Nexus `helm-hosted`. Nâng chart: đổi `targetRevision` trong `argocd/<svc>-<env>.yaml` (staging trước).
-Thêm service: thêm `envs/<env>/<svc>.yaml` và `argocd/<svc>-<env>.yaml`.
-Rollback: revert commit tương ứng trong `envs/`.
+| Môi trường | Ai cập nhật | Argo CD |
+|---|---|---|
+| `dev` | Jenkins, mỗi build `main` | tự sync |
+| `staging` (UAT) | Jenkins, khi đánh tag `vX.Y.Z-rc.N` | tự sync |
+| `production` | Người có quyền (MR do Jenkins mở) | **không tự sync**: vào Argo CD xem diff rồi bấm **Sync** |
+
+- **Thêm service:** chart `helm-charts/<svc>/` lên Nexus, rồi thêm `envs/<env>/<svc>.yaml` (có `chartVersion`).
+- **Thêm môi trường:** thêm thư mục `envs/<env>/`. App deploy vào namespace `demo-<env>`.
+- **Rollback:** revert commit trong `envs/`. Production nhớ bấm Sync.
+
+Mỗi môi trường một host (`demo-dev`, `demo-staging`, `demo-production` .34.124.251.119.nip.io): `/` → demo-frontend, `/api` → demo-backend.

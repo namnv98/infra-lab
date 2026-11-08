@@ -15,7 +15,7 @@ git config user.name  "Jenkins CI"
 git config user.email "jenkins@ci.local"
 
 # KIND=image (mặc định): image tag trong envs/<env>/<app>.yaml
-# KIND=chart            : version chart (targetRevision ngay sau "chart: <app>") trong argocd/<app>-<env>.yaml
+# KIND=chart            : version chart (chartVersion) trong envs/<env>/<app>.yaml (ApplicationSet đọc giá trị này)
 case ${KIND:-image} in
   image)
     VALUES="envs/$ENV_NAME/$APP_NAME.yaml"
@@ -23,9 +23,9 @@ case ${KIND:-image} in
     CURRENT=$(sed -nE 's/^  tag: "?([^"]*)"?$/\1/p' "$VALUES")
     WHAT="$APP_NAME" ;;
   chart)
-    VALUES="argocd/$APP_NAME-$ENV_NAME.yaml"
-    [[ -f $VALUES ]] || { echo "Không có $VALUES — chart $APP_NAME không gắn với Application nào ở $ENV_NAME, bỏ qua"; exit 0; }
-    CURRENT=$(sed -nE "/^      chart: $APP_NAME\$/,/targetRevision:/ s/^      targetRevision: (.*)$/\1/p" "$VALUES")
+    VALUES="envs/$ENV_NAME/$APP_NAME.yaml"
+    [[ -f $VALUES ]] || { echo "Không có $VALUES — chart $APP_NAME chưa được dùng ở $ENV_NAME, bỏ qua"; exit 0; }
+    CURRENT=$(sed -nE 's/^chartVersion: "?([^"]*)"?$/\1/p' "$VALUES")
     WHAT="chart $APP_NAME" ;;
   *) echo "KIND phải là image | chart"; exit 1 ;;
 esac
@@ -33,7 +33,7 @@ if [[ $CURRENT == "$TAG" ]]; then
   echo "$ENV_NAME đã ở $WHAT $TAG — không làm gì"; exit 0
 fi
 if [[ ${KIND:-image} == chart ]]; then
-  sed -i -E "/^      chart: $APP_NAME\$/,/targetRevision:/ s/^(      targetRevision: ).*/\1$TAG/" "$VALUES"
+  sed -i -E "s/^chartVersion: .*/chartVersion: $TAG/" "$VALUES"
 else
   sed -i -E "s/^  tag: .*/  tag: \"$TAG\"/" "$VALUES"
 fi

@@ -1,0 +1,52 @@
+# Mỗi file envs/<env>/<service>.yaml → một Application "<service>-<env>":
+#   chart   <service>@<chartVersion>  lấy từ Nexus helm-hosted
+#   values  chính file đó (env, replicas, image.tag, ingress.host…)
+#   đích    namespace demo-<env>
+# Thêm service / môi trường = thêm file trong envs/. production KHÔNG tự sync: người có quyền vào Argo CD bấm Sync.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: demo-services
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: git@gitlab.com:namnv-group1/demo-gitops.git
+        revision: main
+        files:
+          - path: "envs/*/*.yaml"
+  syncPolicy:
+    preserveResourcesOnDeletion: true      # xoá file / ApplicationSet không kéo theo xoá tài nguyên đang chạy
+  template:
+    metadata:
+      name: '{{ trimSuffix ".yaml" .path.filename }}-{{ .path.basename }}'
+      namespace: argocd
+      labels:
+        service: '{{ trimSuffix ".yaml" .path.filename }}'
+        env: '{{ .path.basename }}'
+    spec:
+      project: demo
+      sources:
+        - repoURL: http://10.50.16.3:8081/repository/helm-hosted/
+          chart: '{{ trimSuffix ".yaml" .path.filename }}'
+          targetRevision: '{{ .chartVersion }}'
+          helm:
+            releaseName: '{{ trimSuffix ".yaml" .path.filename }}'
+            valueFiles: ['$values/{{ .path.path }}/{{ .path.filename }}']
+        - repoURL: git@gitlab.com:namnv-group1/demo-gitops.git
+          targetRevision: main
+          ref: values
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'demo-{{ .path.basename }}'
+      syncPolicy:
+        syncOptions: [CreateNamespace=true]
+  templatePatch: |
+    {{- if ne .path.basename "production" }}
+    spec:
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+        syncOptions: [CreateNamespace=true]
+    {{- end }}

@@ -1,0 +1,9 @@
+# demo-frontend — dev: chỉ những gì khác giữa các môi trường (mặc định trong helm-charts/demo-frontend).
+# Dòng "  tag:" do Jenkins cập nhật — giữ nguyên định dạng.
+env: dev
+chartVersion: 0.3.0
+replicaCount: 1
+image:
+  tag: "c3bb5654"
+ingress:
+  host: demo-dev.34.124.251.119.nip.io

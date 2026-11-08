@@ -9,8 +9,9 @@ def call() {
     registryCredentialsId: 'nexus-ci',                                     // user/pass Nexus (docker + maven)
     gitopsRepo:            'git@gitlab.com:namnv-group1/demo-gitops.git',  // repo GitOps
     gitopsCredentialsId:   'gitlab-gitops-ssh',                            // SSH key ghi repo GitOps
-    releaseBranch:         'main',
-    stagingEnv:            'staging',
-    productionEnv:         'production',
+    releaseBranch:         'main',          // main → build image <commit> → deploy dev
+    devEnv:                'dev',
+    stagingEnv:            'staging',       // UAT: tag vX.Y.Z-rc.N → image X.Y.Z-rc.N (dùng lại image của commit)
+    productionEnv:         'production',    // MR mở từ tag rc; merge = deploy đúng image đã qua UAT
   ]
 }

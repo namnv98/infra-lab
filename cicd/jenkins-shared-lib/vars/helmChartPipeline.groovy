@@ -4,8 +4,8 @@
  *   helmChartPipeline()
  * Mọi nhánh     : dependency update + lint (+ template nếu không phải library)
  * releaseBranch : package + push Nexus (chỉ version mới) → với mỗi chart **ứng dụng** vừa phát hành:
- *                 staging: commit targetRevision mới vào demo-gitops/argocd/<chart>-staging.yaml
- *                 production: mở MR "Promote production: chart <chart> …"
+ *                 dev: commit targetRevision mới vào demo-gitops/argocd/<chart>-dev.yaml
+ *                 staging (UAT) và production: mở MR "Promote …: chart <chart> …"
  * Chart không có Application tương ứng trong repo GitOps → bỏ qua bước cập nhật.
  */
 def call(Map cfg = [:]) {
@@ -25,21 +25,22 @@ def call(Map cfg = [:]) {
           }
         }
       }
-      stage('Nâng chart staging') {
-        when { expression { env.BRANCH_NAME == c.releaseBranch && env.PUBLISHED && c.stagingEnv } }
+      stage('Nâng chart DEV') {
+        when { expression { env.BRANCH_NAME == c.releaseBranch && env.PUBLISHED && c.devEnv } }
         steps {
           script {
             env.PUBLISHED.split(' ').each { p -> def (n, v) = p.tokenize(':')
-              gitopsUpdate(kind: 'chart', app: n, env: c.stagingEnv, mode: 'push', repo: c.gitopsRepo, tag: v, credentialsId: c.gitopsCredentialsId) }
+              gitopsUpdate(kind: 'chart', app: n, env: c.devEnv, mode: 'push', repo: c.gitopsRepo, tag: v, credentialsId: c.gitopsCredentialsId) }
           }
         }
       }
-      stage('Promote chart production (MR)') {
-        when { expression { env.BRANCH_NAME == c.releaseBranch && env.PUBLISHED && c.productionEnv } }
+      stage('Promote chart UAT + PRODUCTION (MR)') {
+        when { expression { env.BRANCH_NAME == c.releaseBranch && env.PUBLISHED } }
         steps {
           script {
             env.PUBLISHED.split(' ').each { p -> def (n, v) = p.tokenize(':')
-              gitopsUpdate(kind: 'chart', app: n, env: c.productionEnv, mode: 'mr', repo: c.gitopsRepo, tag: v, credentialsId: c.gitopsCredentialsId) }
+              [c.stagingEnv, c.productionEnv].findAll { it }.each { e ->
+                gitopsUpdate(kind: 'chart', app: n, env: e, mode: 'mr', repo: c.gitopsRepo, tag: v, credentialsId: c.gitopsCredentialsId) } }
           }
         }
       }

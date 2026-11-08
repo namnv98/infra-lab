@@ -1,6 +1,7 @@
 # demo-frontend — staging: chỉ những gì khác giữa các môi trường (mặc định trong helm-charts/demo-frontend).
 # Dòng "  tag:" do Jenkins cập nhật — giữ nguyên định dạng.
 env: staging
+chartVersion: 0.3.0
 replicaCount: 1
 image:
   tag: "c3bb5654"

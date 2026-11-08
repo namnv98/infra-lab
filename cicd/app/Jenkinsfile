@@ -1,63 +1,7 @@
-// Luồng CI/CD demo-app (Multibranch Pipeline trên Jenkins):
-//   mọi nhánh / MR : test → build image (không push, không deploy)
-//   nhánh main     : test → build → push Nexus → cập nhật tag staging (Argo CD tự deploy)
-//                    → mở MR promote production trong demo-gitops (merge = deploy production)
-pipeline {
-  agent any
-  options {
-    disableConcurrentBuilds()
-    buildDiscarder(logRotator(numToKeepStr: '20'))
-  }
-  environment {
-    REGISTRY    = '10.50.16.3:8082'                                   // Nexus docker hosted (nội bộ VPC)
-    IMAGE       = "${REGISTRY}/demo-app"
-    GITOPS_REPO = 'git@gitlab.com:namnv-group1/demo-gitops.git'
-  }
-  stages {
-    stage('Version') {
-      steps {
-        script { env.TAG = sh(script: 'git rev-parse --short=8 HEAD', returnStdout: true).trim() }
-        echo "Branch ${env.BRANCH_NAME}, image tag ${env.TAG}"
-      }
-    }
-    stage('Test') {
-      // go vet + go test chạy trong stage "test" của Dockerfile → Jenkins không cần cài Go
-      steps { sh 'docker build --pull --target test -t demo-app-test:${TAG} .' }
-    }
-    stage('Build image') {
-      steps { sh 'docker build --build-arg VERSION=${TAG} -t ${IMAGE}:${TAG} .' }
-    }
-    stage('Push image') {
-      when { branch 'main' }
-      steps {
-        withCredentials([usernamePassword(credentialsId: 'nexus-ci', usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASS')]) {
-          sh '''
-            echo "$NEXUS_PASS" | docker login "$REGISTRY" -u "$NEXUS_USER" --password-stdin
-            docker push "$IMAGE:$TAG"
-          '''
-        }
-      }
-    }
-    stage('Deploy staging') {
-      when { branch 'main' }
-      steps {
-        withCredentials([sshUserPrivateKey(credentialsId: 'gitlab-gitops-ssh', keyFileVariable: 'GITOPS_KEY')]) {
-          sh 'ci/update-gitops.sh staging push'
-        }
-      }
-    }
-    stage('Promote production (MR)') {
-      when { branch 'main' }
-      steps {
-        withCredentials([sshUserPrivateKey(credentialsId: 'gitlab-gitops-ssh', keyFileVariable: 'GITOPS_KEY')]) {
-          sh 'ci/update-gitops.sh production mr'
-        }
-      }
-    }
-  }
-  post {
-    always {
-      sh 'docker image rm -f demo-app-test:${TAG} ${IMAGE}:${TAG} >/dev/null 2>&1 || true; docker logout ${REGISTRY} >/dev/null 2>&1 || true'
-    }
-  }
-}
+// Pipeline nằm trong Shared Library "cicd-lib" (repo namnv-group1/jenkins-shared-lib, vars/goServicePipeline.groovy)
+@Library('cicd-lib') _
+
+goServicePipeline(
+  name:       'demo-app',
+  gitopsRepo: 'git@gitlab.com:namnv-group1/demo-gitops.git'
+)

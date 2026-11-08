@@ -2,7 +2,7 @@
 # Cập nhật tag image của một môi trường trong repo GitOps.
 #   ci/update-gitops.sh <env> push   → commit thẳng lên main (staging: Argo CD tự deploy)
 #   ci/update-gitops.sh <env> mr     → đẩy nhánh promote/<env>-<tag> + tạo Merge Request (production: người duyệt merge)
-# Cần env: TAG, GITOPS_REPO, GITOPS_KEY (SSH key có quyền ghi repo GitOps; gitlab.com phải có trong known_hosts).
+# Gọi qua vars/gitopsUpdate.groovy. Cần env: TAG, GITOPS_REPO, GITOPS_KEY (SSH key có quyền ghi repo GitOps; gitlab.com phải có trong known_hosts).
 set -euo pipefail
 ENV_NAME=$1 MODE=$2
 : "${TAG:?}" "${GITOPS_REPO:?}" "${GITOPS_KEY:?}"

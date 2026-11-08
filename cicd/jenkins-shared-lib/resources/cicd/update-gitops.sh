@@ -14,15 +14,31 @@ cd "$WORK/gitops"
 git config user.name  "Jenkins CI"
 git config user.email "jenkins@ci.local"
 
-VALUES="envs/$ENV_NAME/$APP_NAME.yaml"
-[[ -f $VALUES ]] || { echo "Không có $VALUES"; exit 1; }
-CURRENT=$(sed -nE 's/^  tag: "?([^"]*)"?$/\1/p' "$VALUES")
+# KIND=image (mặc định): image tag trong envs/<env>/<app>.yaml
+# KIND=chart            : version chart (targetRevision ngay sau "chart: <app>") trong argocd/<app>-<env>.yaml
+case ${KIND:-image} in
+  image)
+    VALUES="envs/$ENV_NAME/$APP_NAME.yaml"
+    [[ -f $VALUES ]] || { echo "Không có $VALUES"; exit 1; }
+    CURRENT=$(sed -nE 's/^  tag: "?([^"]*)"?$/\1/p' "$VALUES")
+    WHAT="$APP_NAME" ;;
+  chart)
+    VALUES="argocd/$APP_NAME-$ENV_NAME.yaml"
+    [[ -f $VALUES ]] || { echo "Không có $VALUES — chart $APP_NAME không gắn với Application nào ở $ENV_NAME, bỏ qua"; exit 0; }
+    CURRENT=$(sed -nE "/^      chart: $APP_NAME\$/,/targetRevision:/ s/^      targetRevision: (.*)$/\1/p" "$VALUES")
+    WHAT="chart $APP_NAME" ;;
+  *) echo "KIND phải là image | chart"; exit 1 ;;
+esac
 if [[ $CURRENT == "$TAG" ]]; then
-  echo "$ENV_NAME đã ở tag $TAG — không làm gì"; exit 0
+  echo "$ENV_NAME đã ở $WHAT $TAG — không làm gì"; exit 0
 fi
-sed -i -E "s/^  tag: .*/  tag: \"$TAG\"/" "$VALUES"
+if [[ ${KIND:-image} == chart ]]; then
+  sed -i -E "/^      chart: $APP_NAME\$/,/targetRevision:/ s/^(      targetRevision: ).*/\1$TAG/" "$VALUES"
+else
+  sed -i -E "s/^  tag: .*/  tag: \"$TAG\"/" "$VALUES"
+fi
 git add "$VALUES"
-MSG="$ENV_NAME: $APP_NAME $CURRENT → $TAG"
+MSG="$ENV_NAME: $WHAT $CURRENT → $TAG"
 
 case $MODE in
   push)
@@ -36,7 +52,8 @@ case $MODE in
     done
     echo "Đã cập nhật $ENV_NAME → $TAG (Argo CD sẽ tự sync)" ;;
   mr)
-    BRANCH="promote/$ENV_NAME-$APP_NAME-$TAG"
+    SUFFIX=""; [[ ${KIND:-image} == chart ]] && SUFFIX="-chart"
+    BRANCH="promote/$ENV_NAME-$APP_NAME$SUFFIX-$TAG"
     # Build lại cùng commit → nhánh promote (và MR) đã có → không làm gì
     if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
       echo "MR $BRANCH đã có — không tạo lại"; exit 0
@@ -48,7 +65,7 @@ case $MODE in
       -o merge_request.create -o merge_request.target=main \
       -o merge_request.remove_source_branch \
       -o "merge_request.title=Promote $MSG" \
-      -o "merge_request.description=Image $APP_NAME:$TAG đã chạy trên staging. Merge để deploy $ENV_NAME."
+      -o "merge_request.description=$WHAT $TAG đã chạy trên staging. Merge để deploy $ENV_NAME."
     echo "Đã mở MR $BRANCH → main (merge để deploy $ENV_NAME)" ;;
   *) echo "MODE phải là push | mr"; exit 1 ;;
 esac

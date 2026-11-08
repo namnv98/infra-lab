@@ -1,12 +1,15 @@
 /**
- * Pipeline cho repo chỉ chứa Helm chart (mỗi thư mục con có Chart.yaml là một chart).
+ * Pipeline cho repo Helm chart tập trung (mỗi thư mục con có Chart.yaml là một chart; library chart dùng chung được).
  *   @Library('cicd-lib') _
  *   helmChartPipeline()
- * Mọi nhánh: lint · releaseBranch: package + push Nexus (xem vars/helmPublish.groovy)
- * Service có chart riêng thì không cần pipeline này — servicePipeline tự xử lý thư mục chart/.
+ * Mọi nhánh     : dependency update + lint (+ template nếu không phải library)
+ * releaseBranch : package + push Nexus (chỉ version mới) → với mỗi chart **ứng dụng** vừa phát hành:
+ *                 staging: commit targetRevision mới vào demo-gitops/argocd/<chart>-staging.yaml
+ *                 production: mở MR "Promote production: chart <chart> …"
+ * Chart không có Application tương ứng trong repo GitOps → bỏ qua bước cập nhật.
  */
 def call(Map cfg = [:]) {
-  def c = [releaseBranch: cicdConfig().releaseBranch] + cfg
+  def c = cicdConfig() + cfg
   pipeline {
     agent any
     options { disableConcurrentBuilds(); buildDiscarder(logRotator(numToKeepStr: '20')) }
@@ -16,7 +19,26 @@ def call(Map cfg = [:]) {
           script {
             def charts = sh(script: 'for d in */; do [ -f "$d/Chart.yaml" ] && echo "${d%/}"; done', returnStdout: true).trim().split('\n') as List
             echo "Charts: ${charts}"
-            helmPublish(charts: charts, push: env.BRANCH_NAME == c.releaseBranch)
+            env.PUBLISHED = helmPublish(charts: charts, push: env.BRANCH_NAME == c.releaseBranch).collect { "${it.name}:${it.version}" }.join(' ')
+            echo "Chart ứng dụng phát hành mới: ${env.PUBLISHED ?: '(không có)'}"
+          }
+        }
+      }
+      stage('Nâng chart staging') {
+        when { expression { env.BRANCH_NAME == c.releaseBranch && env.PUBLISHED && c.stagingEnv } }
+        steps {
+          script {
+            env.PUBLISHED.split(' ').each { p -> def (n, v) = p.tokenize(':')
+              gitopsUpdate(kind: 'chart', app: n, env: c.stagingEnv, mode: 'push', repo: c.gitopsRepo, tag: v, credentialsId: c.gitopsCredentialsId) }
+          }
+        }
+      }
+      stage('Promote chart production (MR)') {
+        when { expression { env.BRANCH_NAME == c.releaseBranch && env.PUBLISHED && c.productionEnv } }
+        steps {
+          script {
+            env.PUBLISHED.split(' ').each { p -> def (n, v) = p.tokenize(':')
+              gitopsUpdate(kind: 'chart', app: n, env: c.productionEnv, mode: 'mr', repo: c.gitopsRepo, tag: v, credentialsId: c.gitopsCredentialsId) }
           }
         }
       }

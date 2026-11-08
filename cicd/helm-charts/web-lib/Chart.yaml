@@ -1,0 +1,5 @@
+apiVersion: v2
+name: web-lib
+description: Library chart dùng chung — template Deployment / Service / Ingress cho service HTTP. Chart service include "web-lib.all".
+type: library
+version: 0.1.0

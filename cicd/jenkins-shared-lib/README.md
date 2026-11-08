@@ -15,13 +15,13 @@ mavenLibPipeline(name: 'demo-lib')
 | Hàm | Việc |
 |---|---|
 | `servicePipeline(...)` | test → build image → (main) push Nexus → cập nhật staging → mở MR production. Repo service không chứa chart (chart tập trung ở `helm-charts`) |
-| `helmPublish(charts, push)` | helm lint/template; `push: true` thì package + đẩy Nexus `helm-hosted` (trùng version, nội dung khác → lỗi) |
-| `helmChartPipeline()` | repo chart: `helm lint`; ở main thì `helm package` và đẩy lên Nexus `helm-hosted` (version đã có thì bỏ qua, version trùng nhưng nội dung khác thì báo lỗi) |
+| `helmPublish(charts, push)` | dependency update, helm lint/template (library chart chỉ lint); `push: true` thì package + đẩy Nexus `helm-hosted` (trùng version, nội dung khác → lỗi); trả về các chart ứng dụng vừa phát hành |
+| `helmChartPipeline()` | repo chart tập trung: lint; ở main thì phát hành version mới lên Nexus, **tự nâng chart staging + mở MR production** trong repo GitOps |
 | `mavenLibPipeline(...)` | `mvn verify`; ở main thì `mvn deploy` lên Nexus (maven-snapshots / maven-releases) |
 | `withMavenSettings { path -> }` | `settings.xml` tạm: mirror → Nexus `maven-public`, server `nexus` (credential `nexus-ci`) |
 | `dockerBuild(image, tag, target?, buildArgs?, secrets?, pull?)` | `docker build` qua BuildKit; `secrets` cho `RUN --mount=type=secret` |
 | `dockerPush(image, tag, credentialsId)` | login, push, logout |
-| `gitopsUpdate(app, env, mode: push\|mr, repo, tag)` | sửa `envs/<env>/<app>.yaml` trong repo GitOps |
+| `gitopsUpdate(app, env, mode: push\|mr, repo, tag, kind: image\|chart)` | `image`: sửa tag trong `envs/<env>/<app>.yaml`; `chart`: sửa `targetRevision` trong `argocd/<app>-<env>.yaml`. Push lên main (có rebase + thử lại) hoặc mở MR |
 | `goServicePipeline(...)` | tên cũ của `servicePipeline` |
 | `cicdConfig()` | **mặc định dùng chung**: registry, Nexus, repo GitOps, credential, nhánh release. Sửa ở đây là áp dụng cho mọi repo; Jenkinsfile truyền tham số để ghi đè |
 

@@ -1,5 +1,9 @@
 apiVersion: v2
 name: demo-frontend
-description: Helm chart của demo-frontend (lưu tập trung ở repo helm-charts). Tăng version khi sửa chart.
+description: Helm chart của demo-frontend (lưu tập trung ở repo helm-charts). Template từ library chart web-lib. Tăng version khi sửa chart.
 type: application
-version: 0.1.0
+version: 0.2.0
+dependencies:
+  - name: web-lib
+    version: 0.1.0
+    repository: file://../web-lib

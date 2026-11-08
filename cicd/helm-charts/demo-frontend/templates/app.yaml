@@ -1,0 +1,2 @@
+{{/* Toàn bộ manifest lấy từ library chart web-lib (helm-charts/web-lib). Template riêng của demo-frontend thêm file bên cạnh. */}}
+{{ include "web-lib.all" . }}

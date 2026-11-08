@@ -1,16 +1,17 @@
+{{- define "web-lib.deployment" -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: {{ .Values.name }}
-  labels: {{- include "ws.labels" . | nindent 4 }}
+  labels: {{- include "web-lib.labels" . | nindent 4 }}
 spec:
   replicas: {{ .Values.replicaCount }}
   revisionHistoryLimit: 3
   selector:
-    matchLabels: {{- include "ws.selector" . | nindent 6 }}
+    matchLabels: {{- include "web-lib.selector" . | nindent 6 }}
   template:
     metadata:
-      labels: {{- include "ws.labels" . | nindent 8 }}
+      labels: {{- include "web-lib.labels" . | nindent 8 }}
     spec:
       securityContext:
         runAsNonRoot: true
@@ -41,3 +42,4 @@ spec:
             - { name: tmp, mountPath: /tmp }
       volumes:
         - { name: tmp, emptyDir: {} }
+{{- end }}

@@ -11,7 +11,7 @@ spec:
   sources:
     - repoURL: http://10.50.16.3:8081/repository/helm-hosted/
       chart: demo-backend
-      targetRevision: 0.1.0
+      targetRevision: 0.2.0
       helm:
         releaseName: demo-backend
         valueFiles: [$values/envs/staging/demo-backend.yaml]

@@ -1,9 +1,9 @@
-{{- if and .Values.ingress.enabled .Values.ingress.host }}
+{{- define "web-lib.ingress" -}}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: {{ .Values.name }}
-  labels: {{- include "ws.labels" . | nindent 4 }}
+  labels: {{- include "web-lib.labels" . | nindent 4 }}
 spec:
   ingressClassName: {{ .Values.ingress.className }}
   rules:

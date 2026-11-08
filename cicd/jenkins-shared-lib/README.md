@@ -6,7 +6,7 @@ Jenkins Shared Library dùng chung cho mọi repo. Trong Jenkins nó được kh
 @Library('cicd-lib') _                       // hoặc @Library('cicd-lib@v1') để khoá phiên bản bằng tag
 
 // service (Spring Boot, React, Go…): Dockerfile có stage "test"
-servicePipeline(name: 'demo-backend', gitopsRepo: 'git@gitlab.com:namnv-group1/demo-gitops.git', mavenSettings: true)
+servicePipeline(name: 'demo-backend', mavenSettings: true)
 
 // thư viện Maven: verify ở mọi nhánh, deploy lên Nexus khi ở main
 mavenLibPipeline(name: 'demo-lib')
@@ -21,5 +21,6 @@ mavenLibPipeline(name: 'demo-lib')
 | `dockerPush(image, tag, credentialsId)` | login, push, logout |
 | `gitopsUpdate(app, env, mode: push\|mr, repo, tag)` | sửa `envs/<env>/<app>.yaml` trong repo GitOps |
 | `goServicePipeline(...)` | tên cũ của `servicePipeline` |
+| `cicdConfig()` | **mặc định dùng chung**: registry, Nexus, repo GitOps, credential, nhánh release. Sửa ở đây là áp dụng cho mọi repo; Jenkinsfile truyền tham số để ghi đè |
 
 Pom thư viện cần có `distributionManagement` với id là `nexus`, trỏ tới `…/repository/maven-releases/` và `…/maven-snapshots/`.

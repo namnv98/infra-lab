@@ -1,7 +1,4 @@
-// Pipeline trong Shared Library "cicd-lib" (vars/servicePipeline.groovy)
+// Pipeline trong Shared Library "cicd-lib" (vars/servicePipeline.groovy); mặc định ở vars/cicdConfig.groovy
 @Library('cicd-lib') _
 
-servicePipeline(
-  name:       'demo-frontend',
-  gitopsRepo: 'git@gitlab.com:namnv-group1/demo-gitops.git'
-)
+servicePipeline(name: 'demo-frontend')

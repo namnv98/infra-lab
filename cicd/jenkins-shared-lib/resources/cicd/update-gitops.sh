@@ -27,10 +27,20 @@ MSG="$ENV_NAME: $APP_NAME $CURRENT → $TAG"
 case $MODE in
   push)
     git commit -q -m "$MSG"
-    git push -q origin HEAD:main
+    # Nhiều service build song song cùng đẩy lên main → bị từ chối thì rebase lên bản mới rồi đẩy lại
+    for i in 1 2 3 4 5; do
+      git push -q origin HEAD:main && break
+      [[ $i == 5 ]] && { echo "Đẩy lên main thất bại sau 5 lần"; exit 1; }
+      echo "main đã đổi, rebase và thử lại ($i)"; sleep $((i * 2))
+      git pull -q --rebase origin main
+    done
     echo "Đã cập nhật $ENV_NAME → $TAG (Argo CD sẽ tự sync)" ;;
   mr)
     BRANCH="promote/$ENV_NAME-$APP_NAME-$TAG"
+    # Build lại cùng commit → nhánh promote (và MR) đã có → không làm gì
+    if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+      echo "MR $BRANCH đã có — không tạo lại"; exit 0
+    fi
     git checkout -q -b "$BRANCH"
     git commit -q -m "$MSG"
     # GitLab push options: tạo MR ngay khi push (không cần API token)

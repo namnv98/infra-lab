@@ -3,32 +3,26 @@
  * (go test / mvn verify / npm test…) — Jenkins không cần cài Go, JDK hay Node.
  *
  *   @Library('cicd-lib') _
- *   servicePipeline(name: 'demo-backend', gitopsRepo: 'git@gitlab.com:namnv-group1/demo-gitops.git', mavenSettings: true)
+ *   servicePipeline(name: 'demo-backend', mavenSettings: true)
  *
  * Mọi nhánh / MR : test → build image
  * releaseBranch  : + push registry → cập nhật staging (commit) → mở MR promote production
  *
- * Tham số (mặc định):
- *   name                  (bắt buộc) tên service = tên image = file envs/<env>/<name>.yaml
- *   gitopsRepo            (bắt buộc) repo GitOps
- *   mavenSettings         false   true: docker build nhận settings.xml Nexus qua secret "maven_settings"
- *   registry              '10.50.16.3:8082'
- *   registryCredentialsId 'nexus-ci'
- *   gitopsCredentialsId   'gitlab-gitops-ssh'
- *   releaseBranch         'main'
- *   stagingEnv            'staging'      (rỗng = bỏ qua)
- *   productionEnv         'production'   (rỗng = bỏ qua)
+ * Tham số:
+ *   name           (bắt buộc) tên service = tên image = file envs/<env>/<name>.yaml
+ *   mavenSettings  false — true: docker build nhận settings.xml Nexus qua secret "maven_settings"
+ *   còn lại (registry, gitopsRepo, credential, releaseBranch, stagingEnv/productionEnv — rỗng = bỏ qua):
+ *   mặc định ở vars/cicdConfig.groovy, truyền vào để ghi đè
  */
 def call(Map cfg) {
-  assert cfg.name && cfg.gitopsRepo : 'servicePipeline cần name và gitopsRepo'
-  def c = [registry: '10.50.16.3:8082', registryCredentialsId: 'nexus-ci', gitopsCredentialsId: 'gitlab-gitops-ssh',
-           releaseBranch: 'main', stagingEnv: 'staging', productionEnv: 'production', mavenSettings: false] + cfg
+  assert cfg.name : 'servicePipeline cần name'
+  def c = cicdConfig() + [mavenSettings: false] + cfg
   def image = "${c.registry}/${c.name}"
   def isRelease = { env.BRANCH_NAME == c.releaseBranch }
   // docker build (test + image), kèm settings.xml Nexus nếu cần
   def build = { Map b ->
     if (c.mavenSettings) {
-      withMavenSettings(credentialsId: c.registryCredentialsId) { s -> dockerBuild(b + [secrets: [maven_settings: s]]) }
+      withMavenSettings(credentialsId: c.registryCredentialsId, nexusUrl: c.nexusUrl) { s -> dockerBuild(b + [secrets: [maven_settings: s]]) }
     } else {
       dockerBuild(b)
     }

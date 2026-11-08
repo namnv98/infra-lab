@@ -1,0 +1,8 @@
+# Môi trường staging. Dòng "tag" do Jenkins cập nhật (commit thẳng) — đừng đổi định dạng dòng đó.
+env: staging
+message: "Hello from demo-app (staging)"
+replicaCount: 1
+image:
+  tag: "none"
+ingress:
+  host: demo-staging.34.124.251.119.nip.io

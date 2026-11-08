@@ -1,0 +1,15 @@
+# Áp dụng 1 lần (kubectl apply -f bootstrap/root.yaml): Argo CD tự quản lý mọi thứ trong argocd/ (app-of-apps)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: demo-root
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: git@gitlab.com:namnv-group1/demo-gitops.git
+    targetRevision: main
+    path: argocd
+  destination: { server: https://kubernetes.default.svc, namespace: argocd }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

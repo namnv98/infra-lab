@@ -1,0 +1,13 @@
+# AppProject "demo": chỉ được lấy manifest từ repo này và chỉ deploy vào namespace demo-*
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: demo
+  namespace: argocd
+spec:
+  description: demo-app — staging / production
+  sourceRepos: ["git@gitlab.com:namnv-group1/demo-gitops.git"]
+  destinations:
+    - { server: https://kubernetes.default.svc, namespace: "demo-*" }
+  clusterResourceWhitelist:
+    - { group: "", kind: Namespace }

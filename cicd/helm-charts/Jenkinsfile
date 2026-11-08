@@ -1,0 +1,4 @@
+// Pipeline trong Shared Library "cicd-lib" (vars/helmChartPipeline.groovy)
+@Library('cicd-lib') _
+
+helmChartPipeline()   // mọi thư mục có Chart.yaml: lint (mọi nhánh) → package + push Nexus helm-hosted (main)

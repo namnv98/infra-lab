@@ -2,4 +2,4 @@ apiVersion: v2
 name: web-service
 description: Chart chung cho mọi service (Deployment + Service + Ingress). Mỗi service/môi trường khác nhau ở envs/<env>/<service>.yaml
 type: application
-version: 0.1.0
+version: 1.0.0

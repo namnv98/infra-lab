@@ -1,4 +1,4 @@
-# AppProject "demo": chỉ được lấy manifest từ repo này và chỉ deploy vào namespace demo-*
+# AppProject "demo": chỉ lấy values từ repo này + chart từ Nexus helm-hosted, chỉ deploy vào namespace demo-*
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
@@ -6,7 +6,9 @@ metadata:
   namespace: argocd
 spec:
   description: demo — backend + frontend, staging / production
-  sourceRepos: ["git@gitlab.com:namnv-group1/demo-gitops.git"]
+  sourceRepos:
+    - git@gitlab.com:namnv-group1/demo-gitops.git
+    - http://10.50.16.3:8081/repository/helm-hosted/
   destinations:
     - { server: https://kubernetes.default.svc, namespace: "demo-*" }
   clusterResourceWhitelist:

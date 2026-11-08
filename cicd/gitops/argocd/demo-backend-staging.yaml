@@ -1,3 +1,5 @@
+# demo-backend — staging. Chart lấy từ Nexus (phiên bản cố định), values lấy từ repo này.
+# Nâng chart: đổi targetRevision của web-service (staging trước, production sau).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -6,13 +8,16 @@ metadata:
   finalizers: [resources-finalizer.argocd.argoproj.io]
 spec:
   project: demo
-  source:
-    repoURL: git@gitlab.com:namnv-group1/demo-gitops.git
-    targetRevision: main
-    path: charts/web-service
-    helm:
-      releaseName: demo-backend
-      valueFiles: [../../envs/staging/demo-backend.yaml]
+  sources:
+    - repoURL: http://10.50.16.3:8081/repository/helm-hosted/
+      chart: web-service
+      targetRevision: 1.0.0
+      helm:
+        releaseName: demo-backend
+        valueFiles: [$values/envs/staging/demo-backend.yaml]
+    - repoURL: git@gitlab.com:namnv-group1/demo-gitops.git
+      targetRevision: main
+      ref: values
   destination: { server: https://kubernetes.default.svc, namespace: demo-staging }
   syncPolicy:
     automated: { prune: true, selfHeal: true }

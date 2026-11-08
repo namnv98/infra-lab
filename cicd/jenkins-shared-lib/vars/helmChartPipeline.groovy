@@ -17,6 +17,7 @@ def call(Map cfg = [:]) {
       stage('Lint / publish charts') {
         steps {
           script {
+            sh 'git clean -ffdx'   // bỏ charts/, Chart.lock, .tgz còn sót từ build trước (vd. dependency đã gỡ)
             def charts = sh(script: 'for d in */; do [ -f "$d/Chart.yaml" ] && echo "${d%/}"; done', returnStdout: true).trim().split('\n') as List
             echo "Charts: ${charts}"
             env.PUBLISHED = helmPublish(charts: charts, push: env.BRANCH_NAME == c.releaseBranch).collect { "${it.name}:${it.version}" }.join(' ')

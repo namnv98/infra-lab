@@ -1,0 +1,76 @@
+# Tạo bundle cho chế độ offline. Chạy trên máy CÓ internet (Linux x86_64):
+#   ansible-playbook bundle.yml
+# Kết quả bundle/: helm (theo argocd_bundle_arches), chart .tgz, images.txt, manifest.json.
+# Image KHÔNG nằm trong bundle: chép các image trong images.txt lên registry nội bộ (vd. Nexus),
+# giữ nguyên đường dẫn (quay.io/argoproj/argocd:X → <registry>/argoproj/argocd:X), rồi đặt argocd_image_registry.
+- name: Build offline bundle
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    bd: "{{ argocd_bundle_dir }}"
+    arches: "{{ argocd_bundle_arches | default(['amd64']) }}"
+    chart_url: "https://github.com/argoproj/argo-helm/releases/download/argo-cd-{{ argocd_chart_version }}/{{ argocd_chart_file }}"
+  tasks:
+    - name: Bundle dir
+      ansible.builtin.file:
+        path: "{{ bd }}"
+        state: directory
+        mode: "0755"
+
+    - name: Download helm
+      ansible.builtin.get_url:
+        url: "https://get.helm.sh/helm-{{ argocd_helm_version }}-linux-{{ item }}.tar.gz"
+        checksum: "sha256:https://get.helm.sh/helm-{{ argocd_helm_version }}-linux-{{ item }}.tar.gz.sha256sum"
+        dest: "{{ bd }}/helm-{{ argocd_helm_version }}-linux-{{ item }}.tar.gz"
+        mode: "0644"
+      loop: "{{ arches | union(['amd64']) }}"   # amd64 luôn có: dùng để render chart ra danh sách image
+
+    - name: Download chart
+      ansible.builtin.get_url:
+        url: "{{ chart_url }}"
+        dest: "{{ bd }}/{{ argocd_chart_file }}"
+        mode: "0644"
+
+    # Render chart với cấu hình mặc định của bộ cài (dex tắt) → các image thực sự dùng
+    - name: Unpack helm (amd64) to render chart
+      ansible.builtin.unarchive:
+        src: "{{ bd }}/helm-{{ argocd_helm_version }}-linux-amd64.tar.gz"
+        dest: "{{ bd }}"
+        include: [linux-amd64/helm]
+
+    - name: Images used by the chart
+      ansible.builtin.shell: >
+        set -o pipefail;
+        {{ bd }}/linux-amd64/helm template argocd {{ bd }}/{{ argocd_chart_file }} --set dex.enabled=false
+        | grep -oE 'image: *"?[^" ]+' | sed -E 's/image: *"?//' | sort -u
+      args:
+        executable: /bin/bash
+      register: images
+      changed_when: false
+
+    - name: images.txt
+      ansible.builtin.copy:
+        dest: "{{ bd }}/images.txt"
+        content: "{{ images.stdout }}\n"
+        mode: "0644"
+
+    - name: Write manifest
+      ansible.builtin.copy:
+        dest: "{{ bd }}/manifest.json"
+        mode: "0644"
+        content: "{{ manifest | to_nice_json }}\n"
+      vars:
+        manifest:
+          chart_version: "{{ argocd_chart_version }}"
+          chart: "{{ argocd_chart_file }}"
+          helm_version: "{{ argocd_helm_version }}"
+          helm_arches: "{{ arches | union(['amd64']) }}"
+          images: "{{ images.stdout_lines }}"
+
+    - name: Bundle summary
+      ansible.builtin.debug:
+        msg:
+          - "Bundle OK: {{ bd }} — chart {{ argocd_chart_version }}, helm {{ argocd_helm_version }} ({{ arches | union(['amd64']) | join('/') }})"
+          - "Chép các image sau lên registry nội bộ rồi đặt argocd_image_registry:"
+          - "{{ images.stdout_lines }}"

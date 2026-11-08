@@ -1,0 +1,196 @@
+# Cài Argo CD bằng Helm (chart argo/argo-cd) từ host quản trị cụm.
+#   1. helm   — cài binary đúng version (online: get.helm.sh, offline: bundle)
+#   2. chart  — online: repo argo-helm; offline: file .tgz từ bundle
+#   3. release— helm upgrade --install, chờ mọi pod Ready (chỉ "changed" khi chart / values đổi)
+#   4. admin  — đặt mật khẩu admin nếu đăng nhập thử thất bại, xóa secret mật khẩu khởi tạo
+#   5. kiểm tra — /healthz qua NodePort / ingress
+
+# ---------------- 1. Helm ----------------
+- name: Helm version on host
+  ansible.builtin.command: "{{ argocd_helm_bin }} version --short"
+  register: helm_version
+  changed_when: false
+  failed_when: false
+
+- name: Install helm {{ argocd_helm_version }}
+  when: helm_version.rc != 0 or not helm_version.stdout.startswith(argocd_helm_version)
+  block:
+    - name: Helm tarball (online)
+      ansible.builtin.get_url:
+        url: "https://get.helm.sh/{{ argocd_helm_file }}"
+        checksum: "sha256:https://get.helm.sh/{{ argocd_helm_file }}.sha256sum"
+        dest: "/tmp/{{ argocd_helm_file }}"
+        mode: "0644"
+      when: argocd_install_source == 'online'
+
+    - name: Helm tarball (offline)
+      ansible.builtin.copy:
+        src: "{{ argocd_bundle_dir }}/{{ argocd_helm_file }}"
+        dest: "/tmp/{{ argocd_helm_file }}"
+        mode: "0644"
+      when: argocd_install_source == 'offline'
+
+    - name: Unpack helm
+      ansible.builtin.unarchive:
+        src: "/tmp/{{ argocd_helm_file }}"
+        dest: /tmp
+        remote_src: true
+
+    - name: Helm binary
+      ansible.builtin.copy:
+        src: "/tmp/linux-{{ argocd_helm_arch }}/helm"
+        dest: "{{ argocd_helm_bin }}"
+        remote_src: true
+        mode: "0755"
+
+    - name: Remove helm temp files
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop: ["/tmp/{{ argocd_helm_file }}", "/tmp/linux-{{ argocd_helm_arch }}"]
+
+# ---------------- 2. Chart + values ----------------
+- name: Work dir
+  ansible.builtin.file:
+    path: "{{ argocd_work_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Chart from bundle (offline)
+  ansible.builtin.copy:
+    src: "{{ argocd_bundle_dir }}/{{ argocd_chart_file }}"
+    dest: "{{ argocd_work_dir }}/{{ argocd_chart_file }}"
+    mode: "0644"
+  when: argocd_install_source == 'offline'
+
+- name: values.yaml
+  ansible.builtin.template:
+    src: values.yaml.j2
+    dest: "{{ argocd_work_dir }}/values.yaml"
+    mode: "0600"
+
+# ---------------- 3. Helm release ----------------
+# NodePort đã bị service khác chiếm → helm fail giữa chừng. Kiểm tra trước, báo rõ ai đang dùng.
+- name: NodePorts in use
+  ansible.builtin.command: >-
+    kubectl get svc -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{range .spec.ports[*]} {.nodePort}{end}{"\n"}{end}'
+  environment:
+    KUBECONFIG: "{{ argocd_kubeconfig }}"
+  register: nodeports
+  changed_when: false
+  when: argocd_nodeport | int > 0
+
+- name: NodePort {{ argocd_nodeport }} is free
+  ansible.builtin.assert:
+    that: owners | length == 0
+    fail_msg: "NodePort {{ argocd_nodeport }} đang được {{ owners | join(', ') }} dùng — đặt argocd_nodeport khác (30000-32767) hoặc 0"
+    quiet: true
+  vars:
+    owners: >-
+      {{ nodeports.stdout_lines | select('search', ' ' ~ argocd_nodeport ~ '( |$)')
+         | map('split', ' ') | map('first') | reject('equalto', argocd_namespace ~ '/argocd-server') | list }}
+  when: argocd_nodeport | int > 0
+
+- name: Argo CD release (helm upgrade --install, wait)
+  kubernetes.core.helm:
+    binary_path: "{{ argocd_helm_bin }}"
+    kubeconfig: "{{ argocd_kubeconfig }}"
+    name: argocd
+    release_namespace: "{{ argocd_namespace }}"
+    create_namespace: true
+    chart_ref: "{{ 'argo-cd' if argocd_install_source == 'online' else argocd_work_dir ~ '/' ~ argocd_chart_file }}"
+    chart_repo_url: "{{ argocd_chart_repo if argocd_install_source == 'online' else omit }}"
+    chart_version: "{{ argocd_chart_version if argocd_install_source == 'online' else omit }}"
+    values_files: ["{{ argocd_work_dir }}/values.yaml"]
+    values: "{{ argocd_extra_values }}"
+    wait: true
+    wait_timeout: 10m
+
+# ---------------- 4. Mật khẩu admin ----------------
+# Đăng nhập thử bằng mật khẩu mong muốn; sai (lần đầu, hoặc vừa đổi trong credentials/) → đặt lại.
+# bcrypt sinh bằng chính `argocd account bcrypt` trong pod → máy chạy Ansible không cần thư viện bcrypt.
+- name: argocd-server ClusterIP
+  ansible.builtin.command: >-
+    kubectl -n {{ argocd_namespace }} get svc argocd-server -o jsonpath={.spec.clusterIP}
+  environment:
+    KUBECONFIG: "{{ argocd_kubeconfig }}"
+  register: server_ip
+  changed_when: false
+
+- name: Admin login works?
+  ansible.builtin.uri:
+    url: "http://{{ server_ip.stdout }}/api/v1/session"
+    method: POST
+    body_format: json
+    body: { username: admin, password: "{{ argocd_admin_password }}" }
+    status_code: [200, 401]
+  register: login
+  no_log: true
+
+- name: Set admin password
+  when: login.status == 401
+  environment:
+    KUBECONFIG: "{{ argocd_kubeconfig }}"
+  block:
+    - name: bcrypt (argocd account bcrypt, trong pod)
+      ansible.builtin.command:
+        argv: [kubectl, -n, "{{ argocd_namespace }}", exec, deploy/argocd-server, --,
+               argocd, account, bcrypt, --password, "{{ argocd_admin_password }}"]
+      register: admin_hash
+      changed_when: false
+      no_log: true
+
+    - name: Patch argocd-secret
+      ansible.builtin.command:
+        argv: [kubectl, -n, "{{ argocd_namespace }}", patch, secret, argocd-secret, --type, merge, -p,
+               "{{ {'stringData': {'admin.password': admin_hash.stdout | trim,
+                                   'admin.passwordMtime': now(utc=true).strftime('%Y-%m-%dT%H:%M:%SZ')}} | to_json }}"]
+      no_log: true
+      changed_when: true
+
+    - name: Admin login works with new password
+      ansible.builtin.uri:
+        url: "http://{{ server_ip.stdout }}/api/v1/session"
+        method: POST
+        body_format: json
+        body: { username: admin, password: "{{ argocd_admin_password }}" }
+      register: relogin
+      until: relogin.status == 200
+      retries: 12
+      delay: 5
+      no_log: true
+
+# Mật khẩu khởi tạo ngẫu nhiên do Argo CD sinh — không còn dùng (Argo CD khuyến nghị xóa)
+- name: Remove argocd-initial-admin-secret
+  ansible.builtin.command: kubectl -n {{ argocd_namespace }} delete secret argocd-initial-admin-secret --ignore-not-found
+  environment:
+    KUBECONFIG: "{{ argocd_kubeconfig }}"
+  register: initial_secret
+  changed_when: "'deleted' in initial_secret.stdout"
+
+# ---------------- 5. Kiểm tra ----------------
+- name: UI reachable via NodePort
+  ansible.builtin.uri:
+    url: "http://{{ ansible_facts.default_ipv4.address }}:{{ argocd_nodeport }}/healthz"
+    return_content: true
+  register: health
+  failed_when: health.content | trim != 'ok'
+  when: argocd_nodeport | int > 0
+
+- name: UI reachable via ingress
+  ansible.builtin.uri:
+    url: "http://{{ ansible_facts.default_ipv4.address }}/healthz"
+    headers: { Host: "{{ argocd_ingress_host }}" }
+    return_content: true
+  register: ingress_health
+  until: ingress_health.status == 200 and ingress_health.content | trim == 'ok'
+  retries: 12
+  delay: 5
+  when: argocd_ingress_host | length > 0
+
+- name: Show access info
+  ansible.builtin.debug:
+    msg:
+      - "Argo CD chart {{ argocd_chart_version }} — source: {{ argocd_install_source }}, namespace: {{ argocd_namespace }}"
+      - "URL: {{ argocd_url }}"
+      - "User: admin — password: credentials/argocd_admin_password (trên máy chạy Ansible)"

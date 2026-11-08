@@ -1,0 +1,39 @@
+# {{ ansible_managed }}
+# Values Helm cho chart argo/argo-cd {{ argocd_chart_version }}. Sinh từ group_vars/all.yml — sửa ở đó, không sửa file này.
+{% set reg = argocd_image_registry | regex_replace('/+$', '') %}
+global:
+  domain: "{{ argocd_ingress_host or ansible_host }}"
+{% if reg %}
+  image:
+    repository: {{ reg }}/argoproj/argocd
+{% endif %}
+
+configs:
+  params:
+    # TLS kết thúc ở ingress / truy cập NodePort HTTP → server chạy HTTP
+    server.insecure: true
+  cm:
+    url: "{{ argocd_url }}"
+
+# SSO (Dex) không dùng — tắt để bớt 1 pod. Bật lại qua argocd_extra_values nếu cần.
+dex:
+  enabled: false
+
+{% if reg %}
+redis:
+  image:
+    repository: {{ reg }}/docker/library/redis
+{% endif %}
+
+server:
+  service:
+    type: {{ 'NodePort' if argocd_nodeport | int > 0 else 'ClusterIP' }}
+{% if argocd_nodeport | int > 0 %}
+    nodePortHttp: {{ argocd_nodeport }}
+{% endif %}
+  ingress:
+    enabled: {{ (argocd_ingress_host | length > 0) | lower }}
+{% if argocd_ingress_host %}
+    ingressClassName: {{ argocd_ingress_class }}
+    hostname: "{{ argocd_ingress_host }}"
+{% endif %}

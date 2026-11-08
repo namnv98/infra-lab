@@ -1,0 +1,48 @@
+# Toàn bộ biến của bộ cài. Phần trên: người dùng chỉnh. Phần cuối: đường dẫn / biến suy ra, thường không sửa.
+
+# --- Nguồn cài ---
+#   online : host tải helm + chart từ internet, cụm kéo image từ quay.io / ecr-public.
+#   offline: chạy `ansible-playbook bundle.yml` trên máy có internet (helm, chart, danh sách image → bundle/),
+#            đẩy image lên registry nội bộ (vd. Nexus) theo bundle/images.txt, đặt argocd_image_registry.
+argocd_install_source: online
+argocd_bundle_dir: "{{ playbook_dir }}/bundle"
+argocd_bundle_arches: [amd64]          # amd64 | arm64 — kiến trúc CPU của host quản trị cụm
+
+# Registry nội bộ chứa bản sao image (offline, hoặc online nhưng muốn kéo qua mirror).
+# Rỗng = registry gốc. Ví dụ "nexus.lan:8082" → nexus.lan:8082/argoproj/argocd, nexus.lan:8082/docker/library/redis
+argocd_image_registry: ""
+
+# --- Phiên bản ---
+argocd_chart_version: 10.14.0         # chart argo/argo-cd (Argo CD v3.6.1)
+argocd_helm_version: v3.21.4          # helm cài lên host nếu chưa có / khác version
+
+# --- Cụm ---
+argocd_kubeconfig: /etc/rancher/k3s/k3s.yaml   # k3s; kubeadm: /etc/kubernetes/admin.conf
+argocd_namespace: argocd
+
+# --- Truy cập UI / API ---
+# NodePort HTTP trên mọi node (0 = không mở NodePort, chỉ ClusterIP).
+argocd_nodeport: 32080
+# Ingress (TLS kết thúc ở ingress controller, Argo CD chạy HTTP bên trong). Rỗng = không tạo ingress.
+argocd_ingress_host: ""
+argocd_ingress_class: traefik         # k3s mặc định traefik; nginx: "nginx"
+# URL hiển thị / dùng cho link trong Argo CD
+argocd_url: "{{ ('https://' ~ argocd_ingress_host) if argocd_ingress_host else ('http://' ~ ansible_host ~ ':' ~ argocd_nodeport) }}"
+
+# --- Tài khoản ---
+# Tự sinh lần đầu, lưu ở credentials/ (đã gitignore). Muốn tự đặt: ghi đè (nên dùng ansible-vault).
+argocd_admin_password: "{{ lookup('ansible.builtin.password', playbook_dir ~ '/credentials/argocd_admin_password', length=24, chars=['ascii_letters', 'digits']) }}"
+
+# Giá trị Helm thêm (merge đè lên values sinh từ biến trên), ví dụ:
+#   argocd_extra_values: { server: { replicas: 2 }, configs: { params: { "application.namespaces": "*" } } }
+argocd_extra_values: {}
+
+# ===================== Đường dẫn / biến suy ra — thường không sửa =====================
+argocd_helm_bin: /usr/local/bin/helm
+argocd_work_dir: /opt/argocd          # values.yaml đã render, chart offline
+argocd_chart_repo: https://argoproj.github.io/argo-helm
+argocd_chart_file: "argo-cd-{{ argocd_chart_version }}.tgz"
+argocd_helm_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_facts.architecture] | default('amd64') }}"
+argocd_helm_file: "helm-{{ argocd_helm_version }}-linux-{{ argocd_helm_arch }}.tar.gz"
+# Nội dung bundle/manifest.json (do bundle.yml sinh). Chỉ dùng ở chế độ offline; chưa có bundle → {}.
+argocd_bundle: "{{ lookup('ansible.builtin.file', argocd_bundle_dir ~ '/manifest.json', errors='ignore') | default('{}', true) | from_json }}"

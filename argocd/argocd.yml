@@ -1,0 +1,38 @@
+# Cài Argo CD lên cụm Kubernetes có sẵn. Ansible SSH vào 1 host quản trị cụm ([argocd_k8s]),
+# chạy helm / kubectl ở đó. Nguồn cài: argocd_install_source = online | offline (group_vars/all.yml).
+- name: Install Argo CD
+  hosts: argocd_k8s
+  become: true
+  gather_facts: true
+  pre_tasks:
+    - name: Exactly one host
+      ansible.builtin.assert:
+        that: groups['argocd_k8s'] | length == 1
+        fail_msg: "[argocd_k8s] phải có đúng 1 host (host quản trị cụm)"
+        quiet: true
+      run_once: true
+
+    - name: Kubeconfig present
+      ansible.builtin.stat:
+        path: "{{ argocd_kubeconfig }}"
+      register: kubeconfig
+      failed_when: not kubeconfig.stat.exists
+
+    - name: kubectl reaches the cluster
+      ansible.builtin.command: kubectl get --raw /readyz
+      environment:
+        KUBECONFIG: "{{ argocd_kubeconfig }}"
+      changed_when: false
+
+    - name: Offline mode needs a matching bundle
+      ansible.builtin.assert:
+        that:
+          - argocd_bundle.chart_version | default('') == argocd_chart_version
+          - argocd_bundle.helm_version | default('') == argocd_helm_version
+          - argocd_helm_arch in argocd_bundle.helm_arches | default([])
+        fail_msg: "bundle/ chưa có hoặc không khớp argocd_chart_version / argocd_helm_version / CPU {{ argocd_helm_arch }} — chạy lại `ansible-playbook bundle.yml`"
+        quiet: true
+      when: argocd_install_source == 'offline'
+
+  roles:
+    - argocd

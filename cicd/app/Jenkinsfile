@@ -1,7 +1,0 @@
-// Pipeline nằm trong Shared Library "cicd-lib" (repo namnv-group1/jenkins-shared-lib, vars/goServicePipeline.groovy)
-@Library('cicd-lib') _
-
-goServicePipeline(
-  name:       'demo-app',
-  gitopsRepo: 'git@gitlab.com:namnv-group1/demo-gitops.git'
-)

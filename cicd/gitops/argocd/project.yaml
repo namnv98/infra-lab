@@ -5,7 +5,7 @@ metadata:
   name: demo
   namespace: argocd
 spec:
-  description: demo-app — staging / production
+  description: demo — backend + frontend, staging / production
   sourceRepos: ["git@gitlab.com:namnv-group1/demo-gitops.git"]
   destinations:
     - { server: https://kubernetes.default.svc, namespace: "demo-*" }

@@ -1,0 +1,7 @@
+// Pipeline trong Shared Library "cicd-lib" (vars/servicePipeline.groovy)
+@Library('cicd-lib') _
+
+servicePipeline(
+  name:       'demo-frontend',
+  gitopsRepo: 'git@gitlab.com:namnv-group1/demo-gitops.git'
+)

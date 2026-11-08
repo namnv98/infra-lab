@@ -1,17 +1,25 @@
 # jenkins-shared-lib (`cicd-lib`)
 
-Jenkins Shared Library dùng chung cho các service. Trong Jenkins nó được khai báo là Global Pipeline Library tên `cicd-lib`, mặc định lấy nhánh `main`.
+Jenkins Shared Library dùng chung cho mọi repo. Trong Jenkins nó được khai báo là Global Pipeline Library tên `cicd-lib`, mặc định lấy nhánh `main`.
 
 ```groovy
-@Library('cicd-lib') _                 // hoặc @Library('cicd-lib@v1') để khoá phiên bản bằng tag
-goServicePipeline(name: 'demo-app', gitopsRepo: 'git@gitlab.com:namnv-group1/demo-gitops.git')
+@Library('cicd-lib') _                       // hoặc @Library('cicd-lib@v1') để khoá phiên bản bằng tag
+
+// service (Spring Boot, React, Go…): Dockerfile có stage "test"
+servicePipeline(name: 'demo-backend', gitopsRepo: 'git@gitlab.com:namnv-group1/demo-gitops.git', mavenSettings: true)
+
+// thư viện Maven: verify ở mọi nhánh, deploy lên Nexus khi ở main
+mavenLibPipeline(name: 'demo-lib')
 ```
 
 | Hàm | Việc |
 |---|---|
-| `goServicePipeline(...)` | pipeline đầy đủ: test, build, push, staging, MR production |
-| `dockerBuild(image, tag, target?, buildArgs?, pull?)` | `docker build` |
-| `dockerPush(image, tag, credentialsId)` | login + push + logout |
-| `gitopsUpdate(env, mode: push\|mr, repo, tag)` | sửa `envs/<env>/values.yaml` trong repo GitOps (script: `resources/cicd/update-gitops.sh`) |
+| `servicePipeline(...)` | test → build image → (main) push Nexus → cập nhật staging → mở MR production |
+| `mavenLibPipeline(...)` | `mvn verify`; ở main thì `mvn deploy` lên Nexus (maven-snapshots / maven-releases) |
+| `withMavenSettings { path -> }` | `settings.xml` tạm: mirror → Nexus `maven-public`, server `nexus` (credential `nexus-ci`) |
+| `dockerBuild(image, tag, target?, buildArgs?, secrets?, pull?)` | `docker build` qua BuildKit; `secrets` cho `RUN --mount=type=secret` |
+| `dockerPush(image, tag, credentialsId)` | login, push, logout |
+| `gitopsUpdate(app, env, mode: push\|mr, repo, tag)` | sửa `envs/<env>/<app>.yaml` trong repo GitOps |
+| `goServicePipeline(...)` | tên cũ của `servicePipeline` |
 
-Muốn tự ghép pipeline riêng thì gọi từng hàm trong `script { }`.
+Pom thư viện cần có `distributionManagement` với id là `nexus`, trỏ tới `…/repository/maven-releases/` và `…/maven-snapshots/`.

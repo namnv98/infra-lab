@@ -1,13 +1,16 @@
 # demo-gitops
 
-Trạng thái mong muốn của demo-app trên k3s. Argo CD theo dõi repo này; **không sửa cụm bằng tay**.
+Trạng thái mong muốn của các service demo trên k3s. Argo CD theo dõi repo này; **không sửa cụm bằng tay**.
 
 ```
-charts/demo-app/        Helm chart dùng chung
-envs/staging/           values staging    — Jenkins commit thẳng tag mới sau mỗi build main
-envs/production/        values production — Jenkins mở MR "Promote …"; merge = deploy production
-argocd/                 AppProject + 2 Application (Argo CD tự quản lý qua demo-root)
-bootstrap/root.yaml     áp dụng 1 lần lên cụm
+charts/web-service/            Helm chart chung (Deployment + Service + Ingress)
+envs/<env>/<service>.yaml      values từng service / môi trường. Jenkins sửa dòng "tag:"
+                                 staging    — commit thẳng sau mỗi build main
+                                 production — MR "Promote …"; merge = deploy
+argocd/                        AppProject + Application <service>-<env> (Argo CD tự quản lý qua demo-root)
+bootstrap/root.yaml            áp dụng 1 lần lên cụm
 ```
 
-Rollback: revert commit tương ứng trong `envs/<env>/values.yaml`.
+Cùng một host cho mỗi môi trường: `/` → demo-frontend, `/api` → demo-backend.
+Thêm service: thêm `envs/<env>/<svc>.yaml` và `argocd/<svc>-<env>.yaml`.
+Rollback: revert commit tương ứng trong `envs/`.

@@ -1,0 +1,18 @@
+# demo-backend — production. Dòng "  tag:" do Jenkins cập nhật — giữ nguyên định dạng.
+name: demo-backend
+env: production
+replicaCount: 2
+image:
+  repository: 10.50.16.3:8082/demo-backend
+  tag: "none"
+runAsUser: 10001
+probes:
+  liveness: /actuator/health/liveness
+  readiness: /actuator/health/readiness
+  startupSeconds: 120
+ingress:
+  host: demo-production.34.124.251.119.nip.io
+  path: /api
+resources:
+  requests: { cpu: 50m, memory: 256Mi }
+  limits: { memory: 512Mi }

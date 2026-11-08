@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Cập nhật tag image của một môi trường trong repo GitOps.
+# Cập nhật tag image của một app trong một môi trường của repo GitOps (envs/<env>/<app>.yaml).
 #   ci/update-gitops.sh <env> push   → commit thẳng lên main (staging: Argo CD tự deploy)
 #   ci/update-gitops.sh <env> mr     → đẩy nhánh promote/<env>-<tag> + tạo Merge Request (production: người duyệt merge)
-# Gọi qua vars/gitopsUpdate.groovy. Cần env: TAG, GITOPS_REPO, GITOPS_KEY (SSH key có quyền ghi repo GitOps; gitlab.com phải có trong known_hosts).
+# Gọi qua vars/gitopsUpdate.groovy. Cần env: APP_NAME, TAG, GITOPS_REPO, GITOPS_KEY (SSH key có quyền ghi repo GitOps; gitlab.com phải có trong known_hosts).
 set -euo pipefail
 ENV_NAME=$1 MODE=$2
-: "${TAG:?}" "${GITOPS_REPO:?}" "${GITOPS_KEY:?}"
+: "${APP_NAME:?}" "${TAG:?}" "${GITOPS_REPO:?}" "${GITOPS_KEY:?}"
 export GIT_SSH_COMMAND="ssh -i $GITOPS_KEY -o IdentitiesOnly=yes -o BatchMode=yes"
 
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
@@ -14,7 +14,7 @@ cd "$WORK/gitops"
 git config user.name  "Jenkins CI"
 git config user.email "jenkins@ci.local"
 
-VALUES="envs/$ENV_NAME/values.yaml"
+VALUES="envs/$ENV_NAME/$APP_NAME.yaml"
 [[ -f $VALUES ]] || { echo "Không có $VALUES"; exit 1; }
 CURRENT=$(sed -nE 's/^  tag: "?([^"]*)"?$/\1/p' "$VALUES")
 if [[ $CURRENT == "$TAG" ]]; then
@@ -22,7 +22,7 @@ if [[ $CURRENT == "$TAG" ]]; then
 fi
 sed -i -E "s/^  tag: .*/  tag: \"$TAG\"/" "$VALUES"
 git add "$VALUES"
-MSG="$ENV_NAME: demo-app $CURRENT → $TAG"
+MSG="$ENV_NAME: $APP_NAME $CURRENT → $TAG"
 
 case $MODE in
   push)
@@ -30,7 +30,7 @@ case $MODE in
     git push -q origin HEAD:main
     echo "Đã cập nhật $ENV_NAME → $TAG (Argo CD sẽ tự sync)" ;;
   mr)
-    BRANCH="promote/$ENV_NAME-$TAG"
+    BRANCH="promote/$ENV_NAME-$APP_NAME-$TAG"
     git checkout -q -b "$BRANCH"
     git commit -q -m "$MSG"
     # GitLab push options: tạo MR ngay khi push (không cần API token)
@@ -38,7 +38,7 @@ case $MODE in
       -o merge_request.create -o merge_request.target=main \
       -o merge_request.remove_source_branch \
       -o "merge_request.title=Promote $MSG" \
-      -o "merge_request.description=Image ${GITOPS_IMAGE:-demo-app}:$TAG đã chạy trên staging. Merge để deploy $ENV_NAME."
+      -o "merge_request.description=Image $APP_NAME:$TAG đã chạy trên staging. Merge để deploy $ENV_NAME."
     echo "Đã mở MR $BRANCH → main (merge để deploy $ENV_NAME)" ;;
   *) echo "MODE phải là push | mr"; exit 1 ;;
 esac

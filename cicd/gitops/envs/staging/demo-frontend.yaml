@@ -1,0 +1,14 @@
+# demo-frontend — staging. Dòng "  tag:" do Jenkins cập nhật — giữ nguyên định dạng.
+name: demo-frontend
+env: staging
+replicaCount: 1
+image:
+  repository: 10.50.16.3:8082/demo-frontend
+  tag: "none"
+runAsUser: 101            # nginx-unprivileged
+probes:
+  liveness: /healthz
+  readiness: /healthz
+ingress:
+  host: demo-staging.34.124.251.119.nip.io
+  path: /

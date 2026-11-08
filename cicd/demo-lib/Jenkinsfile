@@ -1,0 +1,4 @@
+// Pipeline trong Shared Library "cicd-lib" (vars/mavenLibPipeline.groovy)
+@Library('cicd-lib') _
+
+mavenLibPipeline(name: 'demo-lib')

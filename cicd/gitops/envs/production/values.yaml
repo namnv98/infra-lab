@@ -1,8 +1,0 @@
-# Môi trường production. Dòng "tag" do Jenkins cập nhật (qua MR promote) — đừng đổi định dạng dòng đó.
-env: production
-message: "Hello from demo-app (production)"
-replicaCount: 2
-image:
-  tag: "none"
-ingress:
-  host: demo-production.34.124.251.119.nip.io

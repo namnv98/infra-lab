@@ -1,3 +1,4 @@
+{{- $hasFiles := or (.Files.Glob "config/*") .Values.configFiles }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -11,14 +12,18 @@ spec:
   template:
     metadata:
       labels: {{- include "ws.labels" . | nindent 8 }}
-      {{- if or .Values.config .Values.configFiles .Values.secrets }}
+      {{- if or .Values.config $hasFiles .Values.secrets }}
       annotations:
-        # đổi config / secret → checksum đổi → pod khởi động lại để nhận giá trị mới
-        {{- if or .Values.config .Values.configFiles }}
+        # đổi config / file config / secret → checksum đổi → pod khởi động lại để nhận giá trị mới
+        # (đổi ConfigMap dùng chung common-config KHÔNG tự restart: kubectl rollout restart, hoặc tăng commonConfigRevision)
+        {{- if or .Values.config $hasFiles }}
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
         {{- end }}
         {{- if .Values.secrets }}
         checksum/secret: {{ include (print $.Template.BasePath "/sealedsecret.yaml") . | sha256sum }}
+        {{- end }}
+        {{- if .Values.commonConfigRevision }}
+        checksum/common-config: {{ .Values.commonConfigRevision | quote }}
         {{- end }}
       {{- end }}
     spec:
@@ -35,13 +40,17 @@ spec:
             {{- range $k, $v := .Values.extraEnv }}
             - { name: {{ $k }}, value: {{ $v | quote }} }
             {{- end }}
-            {{- if and .Values.configFiles .Values.configFilesEnv }}
+            {{- if $hasFiles }}
             {{- range $k, $v := .Values.configFilesEnv }}
             - { name: {{ $k }}, value: {{ $v | quote }} }
             {{- end }}
             {{- end }}
-          {{- if or .Values.config .Values.secrets }}
+          {{- if or .Values.commonConfig .Values.config .Values.secrets }}
+          # thứ tự: dùng chung của môi trường → riêng service → secret (khoá trùng: nguồn sau thắng)
           envFrom:
+            {{- if .Values.commonConfig }}
+            - configMapRef: { name: {{ .Values.commonConfig }}, optional: true }
+            {{- end }}
             {{- if .Values.config }}
             - configMapRef: { name: {{ .Values.name }}-env }
             {{- end }}
@@ -63,12 +72,12 @@ spec:
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }
           volumeMounts:
             - { name: tmp, mountPath: /tmp }
-            {{- if .Values.configFiles }}
+            {{- if $hasFiles }}
             - { name: config-files, mountPath: {{ .Values.configMountPath }}, readOnly: true }
             {{- end }}
       volumes:
         - { name: tmp, emptyDir: {} }
-        {{- if .Values.configFiles }}
+        {{- if $hasFiles }}
         - name: config-files
           configMap: { name: {{ .Values.name }}-files }
         {{- end }}

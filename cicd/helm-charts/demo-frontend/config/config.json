@@ -1,0 +1,5 @@
+{
+  "env": {{ .Values.env | quote }},
+  "apiBase": {{ .Values.app.apiBase | quote }},
+  "features": {{ .Values.app.features | toJson }}
+}

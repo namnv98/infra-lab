@@ -1,0 +1,5 @@
+apiVersion: v2
+name: env-commons
+description: Cấu hình dùng chung cho MỌI service trong một môi trường (ConfigMap common-config / common-files). Giá trị ở demo-gitops/envs/<env>/env-commons.yaml.
+type: application
+version: 0.1.0

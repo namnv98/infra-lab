@@ -25,9 +25,19 @@ resources:
   limits: { memory: 512Mi }
 # Cấu hình app (ghi đè theo môi trường trong demo-gitops/envs/<env>/demo-backend.yaml). KHÔNG đặt mật khẩu/token ở đây.
 config: {}                # biến môi trường, vd. { LOGGING_LEVEL_VN_NAMNV: DEBUG }
-configFiles: {}           # file, vd. { application.yaml: "app:\n  feature-x: true\n" } → /config/application.yaml
+configFiles: {}           # file THÊM ngoài khung config/* (hiếm khi cần)           # file, vd. { application.yaml: "app:\n  feature-x: true\n" } → /config/application.yaml
 configMountPath: /config
 configFilesEnv:           # chỉ thêm khi có configFiles: Spring đọc thêm file trong /config/
   SPRING_CONFIG_ADDITIONAL_LOCATION: "optional:file:/config/"
 # Secret ĐÃ MÃ HOÁ bằng kubeseal (demo-gitops/scripts/seal.sh). Giải mã chỉ được trên cụm, đúng tên <svc>-secret + namespace.
 secrets: {}               # vd. { DB_PASSWORD: "AgBy3k…" } → biến môi trường DB_PASSWORD
+# ConfigMap dùng chung của môi trường (chart env-commons, demo-gitops/envs/<env>/env-commons.yaml). "" = không dùng
+commonConfig: common-config
+commonConfigRevision: ""  # đổi chuỗi này (vd. "2") để buộc pod khởi động lại khi common-config đổi
+app:                      # giá trị đổ vào config/application.yaml (khung trong chart)
+  region: asia-southeast1
+  maxItems: 20
+  logLevel: INFO
+  appLogLevel: INFO
+  features:
+    newGreeting: false

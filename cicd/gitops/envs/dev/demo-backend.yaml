@@ -1,22 +1,22 @@
 # demo-backend — dev: chỉ những gì khác giữa các môi trường (mặc định trong helm-charts/demo-backend).
 # Dòng "  tag:" do Jenkins cập nhật — giữ nguyên định dạng.
 env: dev
-chartVersion: 0.5.0
+chartVersion: 0.6.0
 replicaCount: 1
 image:
   tag: "3c591f57"
 ingress:
   host: demo-dev.34.124.251.119.nip.io
 
-# Cấu hình app cho dev (chart ≥ 0.4.0). KHÔNG đặt mật khẩu/token ở đây.
-config:                       # → biến môi trường
-  LOGGING_LEVEL_VN_NAMNV: DEBUG
+# Cấu hình app cho dev. Khung file config/application.yaml nằm trong chart; ở đây chỉ cấp GIÁ TRỊ.
+config:                       # biến môi trường riêng của service (ngoài common-config)
   FEATURE_NEW_GREETING: "true"
-configFiles:                  # → file /config/application.yaml (Spring tự đọc)
-  application.yaml: |
-    app:
-      region: asia-southeast1
-      max-items: 50
+app:                          # → config/application.yaml trong chart
+  region: asia-southeast1
+  maxItems: 50
+  appLogLevel: DEBUG
+  features:
+    newGreeting: true
 
 # Secret đã mã hoá (scripts/seal.sh dev demo-backend <KEY>). Chỉ giải mã được trên cụm.
 secrets:

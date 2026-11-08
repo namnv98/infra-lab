@@ -1,0 +1,11 @@
+# Khung cấu hình của demo-backend (Spring đọc thêm /config/application.yaml, đè lên application.properties trong image).
+# Giá trị lấy từ .Values.app — ghi đè theo môi trường trong demo-gitops/envs/<env>/demo-backend.yaml (khoá app:).
+app:
+  region: {{ .Values.app.region | quote }}
+  max-items: {{ .Values.app.maxItems }}
+  feature:
+    new-greeting: {{ .Values.app.features.newGreeting }}
+logging:
+  level:
+    root: {{ .Values.app.logLevel }}
+    vn.namnv: {{ .Values.app.appLogLevel }}

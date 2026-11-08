@@ -25,8 +25,15 @@ resources:
   limits: { memory: 128Mi }
 # Cấu hình (ghi đè theo môi trường trong demo-gitops/envs/<env>/demo-frontend.yaml). KHÔNG đặt mật khẩu/token ở đây.
 config: {}                # biến môi trường cho container
-configFiles: {}           # file mount vào configMountPath, vd. { config.json: '{"apiBase":"/api"}' }
+configFiles: {}           # file THÊM ngoài khung config/* (hiếm khi cần)           # file mount vào configMountPath, vd. { config.json: '{"apiBase":"/api"}' }
 configMountPath: /usr/share/nginx/html/config    # SPA đọc /config/config.json lúc chạy
 configFilesEnv: {}
 # Secret ĐÃ MÃ HOÁ bằng kubeseal (demo-gitops/scripts/seal.sh). Giải mã chỉ được trên cụm, đúng tên <svc>-secret + namespace.
 secrets: {}               # vd. { DB_PASSWORD: "AgBy3k…" } → biến môi trường DB_PASSWORD
+# ConfigMap dùng chung của môi trường (chart env-commons, demo-gitops/envs/<env>/env-commons.yaml). "" = không dùng
+commonConfig: common-config
+commonConfigRevision: ""  # đổi chuỗi này (vd. "2") để buộc pod khởi động lại khi common-config đổi
+app:                      # giá trị đổ vào config/config.json (khung trong chart) — SPA đọc /config/config.json
+  apiBase: /api
+  features:
+    newGreeting: false

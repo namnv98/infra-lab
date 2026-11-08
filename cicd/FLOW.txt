@@ -7,9 +7,10 @@ LUỒNG CI/CD — demo (GitLab namnv-group1 + Jenkins + Nexus + k3s/Argo CD)
   helm-charts                 : helm chart của từng service, lưu tập trung (demo-backend/, demo-frontend/)
   demo-gitops                 : trạng thái deploy của các môi trường (envs/dev, envs/staging, envs/production)
   jenkins-shared-lib          : các hàm pipeline dùng chung (servicePipeline, mavenLibPipeline, helmChartPipeline)
-- jenkins : quét gitlab mỗi 1 phút (multibranch), có nhánh / tag mới thì tự build
+- jenkins : gitlab gửi webhook khi push / tạo tag -> jenkins quét repo đó và build ngay
+            (vẫn quét dự phòng mỗi 1 giờ phòng khi lỡ webhook)
 - nexus   : docker registry (10.50.16.3:8082), maven (snapshots / releases), helm (helm-hosted)
-- argocd  : đọc demo-gitops mỗi ~3 phút, lấy chart từ nexus + values trong gitops rồi deploy lên k3s
+- argocd  : gitlab gửi webhook khi demo-gitops thay đổi (dự phòng: tự đọc mỗi 3 phút), lấy chart từ nexus + values trong gitops rồi deploy lên k3s
             mỗi file envs/<env>/<svc>.yaml = 1 app "<svc>-<env>" (ApplicationSet tự tạo), namespace demo-<env>
 
 2. Hai version trong 1 file envs/<env>/<svc>.yaml
@@ -19,14 +20,14 @@ LUỒNG CI/CD — demo (GitLab namnv-group1 + Jenkins + Nexus + k3s/Argo CD)
 
 3. Luồng triển khai service (demo-backend, demo-frontend)
 dev (k8s, namespace demo-dev)
-1. dev merge code vào nhánh main -> jenkins quét thấy (tối đa ~1 phút)
+1. dev merge code vào nhánh main -> gitlab gửi webhook sang jenkins
 2. jenkins chạy test, build image, đặt tên theo id commit (vd: demo-backend:3c591f57) rồi đẩy lên nexus
 3. jenkins ghi tag mới vào repo gitops (envs/dev/<svc>.yaml, dòng image.tag) và push thẳng vào main
 4. argocd thấy gitops thay đổi -> lấy chart từ nexus + values trong envs/dev -> tự deploy lên dev
 -> nhánh khác / MR: jenkins chỉ test + build để kiểm tra, không push image, không deploy
 
 uat (k8s, namespace demo-staging)
-1. dev test ổn trên dev -> tạo tag trên commit đó, dạng vX.Y.Z-rc.N, vd: v0.1.0-rc.1
+1. dev test ổn trên dev -> tạo tag trên commit đó, dạng vX.Y.Z-rc.N, vd: v0.1.0-rc.1 -> gitlab gửi webhook sang jenkins
 -> jenkins chỉ build tag tạo trong vòng 1 ngày
 2. jenkins KHÔNG build lại: lấy image đã build ở dev (demo-backend:<commit>) gắn thêm tên 0.1.0-rc.1 rồi đẩy lên nexus
 -> cùng 1 image (cùng digest) với bản đã chạy ở dev; nếu chưa có (commit chưa qua main) thì mới build
@@ -82,6 +83,6 @@ prod : revert commit trong envs/production (hoặc sửa image.tag / chartVersio
 -> image và chart cũ vẫn còn trên nexus nên không phải build lại
 
 8. Thời gian
-- merge main -> chạy trên dev: ~3-5 phút (jenkins quét 1 phút + build ~40 giây + argocd quét 3 phút)
-- tag rc -> chạy trên uat: ~2-4 phút (không build lại)
-- muốn nhanh hơn: bật webhook gitlab -> jenkins và argocd (chưa làm)
+- merge main -> chạy trên dev: ~1-2 phút (webhook + build ~40 giây + argocd nhận webhook + pod khởi động)
+- tag rc -> chạy trên uat: ~1 phút (không build lại)
+- webhook tạo bằng scripts/gitlab-webhooks.sh; lỡ webhook thì jenkins quét lại sau tối đa 1 giờ, argocd sau 3 phút

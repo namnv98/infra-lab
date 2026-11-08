@@ -1,7 +1,7 @@
 # Luồng CI/CD demo: Java lib + Spring Boot + React
 
 ```
-dev push ─▶ GitLab namnv-group1/<repo> ──(Jenkins quét mỗi 1 phút)──▶ Jenkins (VM jenkins) — Jenkinsfile gọi Shared Library cicd-lib
+dev push ─▶ GitLab namnv-group1/<repo> ──(webhook, quét dự phòng 1 giờ)──▶ Jenkins (VM jenkins) — Jenkinsfile gọi Shared Library cicd-lib
                                                                      │
   demo-lib       mavenLibPipeline : mvn verify → (main) mvn deploy ──▶ Nexus maven-snapshots
   demo-backend   servicePipeline  : test + build image (Maven kéo demo-lib từ Nexus qua BuildKit secret)
@@ -63,7 +63,7 @@ Credential của Jenkins được **khai báo qua JCasC** ở `/etc/jenkins/casc
 
 ## Giới hạn
 
-- **Không có webhook:** Jenkins quét GitLab mỗi 1 phút. Webhook `notifyCommit` cần token, xem `~/.cicd/jenkins_notify_token`.
+- **Webhook:** repo code → Jenkins `/git/notifyCommit` (token `~/.cicd/jenkins_notify_token`); `demo-gitops` → Argo CD `/api/webhook` (secret `~/.cicd/argocd_webhook_secret` = `webhook.gitlab.secret` trong `argocd-secret`). Tạo / cập nhật bằng `scripts/gitlab-webhooks.sh` (cần `~/.cicd/gitlab_token`, scope api). Jenkins vẫn quét dự phòng mỗi 1 giờ, Argo CD mỗi 3 phút.
 - **Không báo trạng thái build lên GitLab:** GitLab Free không cho tạo project access token.
 - **Nexus và Jenkins chạy HTTP**, registry chỉ dùng trong VPC (`10.50.16.3`).
 - **Frontend tải npm package trực tiếp từ npmjs**, vì Nexus chưa có npm proxy.

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: demo-backend
+description: Helm chart của demo-backend (lưu tập trung ở repo helm-charts). Tăng version khi sửa chart.
+type: application
+version: 0.1.0

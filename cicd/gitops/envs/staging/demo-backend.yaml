@@ -1,18 +1,8 @@
-# demo-backend — staging. Dòng "  tag:" do Jenkins cập nhật — giữ nguyên định dạng.
-name: demo-backend
+# demo-backend — staging: chỉ những gì khác giữa các môi trường (mặc định trong helm-charts/demo-backend).
+# Dòng "  tag:" do Jenkins cập nhật — giữ nguyên định dạng.
 env: staging
 replicaCount: 1
 image:
-  repository: 10.50.16.3:8082/demo-backend
-  tag: "none"
-runAsUser: 10001
-probes:
-  liveness: /actuator/health/liveness
-  readiness: /actuator/health/readiness
-  startupSeconds: 120
+  tag: "4985665a"
 ingress:
   host: demo-staging.34.124.251.119.nip.io
-  path: /api
-resources:
-  requests: { cpu: 50m, memory: 256Mi }
-  limits: { memory: 512Mi }

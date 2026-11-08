@@ -1,0 +1,25 @@
+# Mặc định của demo-backend. Mỗi môi trường ghi đè trong demo-gitops/envs/<env>/demo-backend.yaml (env, replicas, image.tag, ingress.host).
+name: demo-backend
+env: dev
+replicaCount: 1
+image:
+  repository: 10.50.16.3:8082/demo-backend
+  tag: latest
+  pullPolicy: IfNotPresent
+containerPort: 8080
+runAsUser: 10001
+extraEnv: {}
+probes:
+  liveness: /actuator/health/liveness
+  readiness: /actuator/health/readiness
+  startupSeconds: 120
+service:
+  port: 80
+ingress:
+  enabled: true
+  className: traefik
+  host: ""
+  path: /api
+resources:
+  requests: { cpu: 50m, memory: 256Mi }
+  limits: { memory: 512Mi }

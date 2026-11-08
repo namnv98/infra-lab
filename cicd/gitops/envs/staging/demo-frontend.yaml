@@ -1,14 +1,8 @@
-# demo-frontend — staging. Dòng "  tag:" do Jenkins cập nhật — giữ nguyên định dạng.
-name: demo-frontend
+# demo-frontend — staging: chỉ những gì khác giữa các môi trường (mặc định trong helm-charts/demo-frontend).
+# Dòng "  tag:" do Jenkins cập nhật — giữ nguyên định dạng.
 env: staging
 replicaCount: 1
 image:
-  repository: 10.50.16.3:8082/demo-frontend
-  tag: "none"
-runAsUser: 101            # nginx-unprivileged
-probes:
-  liveness: /healthz
-  readiness: /healthz
+  tag: "c3bb5654"
 ingress:
   host: demo-staging.34.124.251.119.nip.io
-  path: /

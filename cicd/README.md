@@ -10,7 +10,7 @@ dev push ─▶ GitLab namnv-group1/<repo> ──(Jenkins quét mỗi 1 phút)�
                                                                      ▼
             GitLab namnv-group1/demo-gitops ◀── commit tag staging (thẳng main) + MR "Promote production"
                         │  (values + phiên bản chart)
-  helm-charts   helmChartPipeline: helm lint → (main) package + push ──▶ Nexus helm-hosted (web-service-<semver>.tgz)
+  helm-charts   helmChartPipeline: helm lint → (main) package + push ──▶ Nexus helm-hosted (<service>-<semver>.tgz)
                         │                                                       │
                         ▼ Argo CD (k3s, app-of-apps demo-root) ◀── chart ───────┘
                           <service>-staging tự sync, <service>-production khi merge MR
@@ -22,8 +22,8 @@ dev push ─▶ GitLab namnv-group1/<repo> ──(Jenkins quét mỗi 1 phút)�
 | `demo-backend/` | `demo-backend` | Spring Boot 4.0.9, Java 21, dùng `demo-lib`; API `/api/hello`, `/api/info`, actuator |
 | `demo-frontend/` | `demo-frontend` | React 18, Vite, TypeScript, React Router, Tailwind, axios; nginx không chạy root |
 | `jenkins-shared-lib/` | `jenkins-shared-lib` | Global Pipeline Library `cicd-lib` |
-| `helm-charts/` | `helm-charts` | Chart chung `web-service` (semver), phát hành lên Nexus `helm-hosted` bằng `helmChartPipeline` |
-| `gitops/` | `demo-gitops` | `envs/<env>/<service>.yaml` (values, image tag) + Application Argo CD (chart `web-service@<version>` từ Nexus) |
+| `helm-charts/` | `helm-charts` | Chart **riêng từng service** (`demo-backend/`, `demo-frontend/`), lưu tập trung, semver, phát hành lên Nexus `helm-hosted` bằng `helmChartPipeline`. Repo source không chứa gì về deploy |
+| `gitops/` | `demo-gitops` | `envs/<env>/<service>.yaml` (chỉ giá trị khác giữa môi trường + image tag) + Application Argo CD (chart `<service>@<version>` từ Nexus) |
 
 | Môi trường | URL | |
 |---|---|---|
@@ -38,8 +38,8 @@ dev push ─▶ GitLab namnv-group1/<repo> ──(Jenkins quét mỗi 1 phút)�
 - **Đổi code:** push lên repo. Nhánh khác `main` chỉ test và build. Nhánh `main` thì sau khoảng 5 phút staging tự cập nhật.
 - **Lên production:** merge MR "Promote production: <service> …" trong `demo-gitops`.
 - **Đổi thư viện:** push `demo-lib` lên `main` để deploy SNAPSHOT mới. Backend nhận bản mới ở lần build sau (`mvn -U`). Khi phát hành chính thức, bỏ `-SNAPSHOT` trong pom → deploy vào `maven-releases`, rồi tăng version trong backend.
-- **Service mới:** Dockerfile có stage `test`, `Jenkinsfile` gồm `@Library('cicd-lib') _` cộng `servicePipeline(name: ..., gitopsRepo: ..., mavenSettings: true|false)`. Thêm `envs/<env>/<svc>.yaml` và `argocd/<svc>-<env>.yaml` trong `demo-gitops`. Tạo job Multibranch trong Jenkins và bật deploy key `jenkins` cho repo.
-- **Sửa chart:** sửa `helm-charts/web-service`, **tăng `version`** trong `Chart.yaml` rồi merge vào `main`. Jenkins đẩy chart lên Nexus; version đã có thì không ghi đè được. Sau đó đổi `targetRevision` trong `demo-gitops/argocd/<svc>-staging.yaml`, chạy thử, rồi đổi production qua MR.
+- **Service mới:** repo source có Dockerfile (stage `test`) và `Jenkinsfile` gồm `@Library('cicd-lib') _` cộng `servicePipeline(name: '<svc>')`. Thêm chart `helm-charts/<svc>/`, rồi `envs/<env>/<svc>.yaml` và `argocd/<svc>-<env>.yaml` trong `demo-gitops`. Tạo job Multibranch trong Jenkins và bật deploy key `jenkins` cho repo.
+- **Sửa chart:** sửa `helm-charts/<service>`, **tăng `version`** trong `Chart.yaml` rồi merge vào `main`. Jenkins đẩy chart lên Nexus; version đã có thì không ghi đè được. Sau đó đổi `targetRevision` trong `demo-gitops/argocd/<svc>-staging.yaml`, chạy thử, rồi đổi production qua MR.
 - **Rollback:** revert commit tương ứng trong `demo-gitops/envs/` (image) hoặc `argocd/` (chart).
 
 ## Credential (không nằm trong repo)

@@ -1,5 +1,5 @@
 # demo-backend — production. Chart lấy từ Nexus (phiên bản cố định), values lấy từ repo này.
-# Nâng chart: đổi targetRevision của web-service (staging trước, production sau).
+# Nâng chart: đổi targetRevision của chart demo-backend (staging trước, production sau).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
@@ -10,8 +10,8 @@ spec:
   project: demo
   sources:
     - repoURL: http://10.50.16.3:8081/repository/helm-hosted/
-      chart: web-service
-      targetRevision: 1.0.0
+      chart: demo-backend
+      targetRevision: 0.1.0
       helm:
         releaseName: demo-backend
         valueFiles: [$values/envs/production/demo-backend.yaml]

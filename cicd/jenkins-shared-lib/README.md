@@ -14,7 +14,8 @@ mavenLibPipeline(name: 'demo-lib')
 
 | Hàm | Việc |
 |---|---|
-| `servicePipeline(...)` | test → build image → (main) push Nexus → cập nhật staging → mở MR production |
+| `servicePipeline(...)` | test → build image → (main) push Nexus → cập nhật staging → mở MR production. Repo service không chứa chart (chart tập trung ở `helm-charts`) |
+| `helmPublish(charts, push)` | helm lint/template; `push: true` thì package + đẩy Nexus `helm-hosted` (trùng version, nội dung khác → lỗi) |
 | `helmChartPipeline()` | repo chart: `helm lint`; ở main thì `helm package` và đẩy lên Nexus `helm-hosted` (version đã có thì bỏ qua, version trùng nhưng nội dung khác thì báo lỗi) |
 | `mavenLibPipeline(...)` | `mvn verify`; ở main thì `mvn deploy` lên Nexus (maven-snapshots / maven-releases) |
 | `withMavenSettings { path -> }` | `settings.xml` tạm: mirror → Nexus `maven-public`, server `nexus` (credential `nexus-ci`) |

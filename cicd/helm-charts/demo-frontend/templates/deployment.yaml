@@ -11,10 +11,15 @@ spec:
   template:
     metadata:
       labels: {{- include "ws.labels" . | nindent 8 }}
-      {{- if or .Values.config .Values.configFiles }}
+      {{- if or .Values.config .Values.configFiles .Values.secrets }}
       annotations:
-        # đổi config → checksum đổi → pod khởi động lại để nhận cấu hình mới
+        # đổi config / secret → checksum đổi → pod khởi động lại để nhận giá trị mới
+        {{- if or .Values.config .Values.configFiles }}
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- end }}
+        {{- if .Values.secrets }}
+        checksum/secret: {{ include (print $.Template.BasePath "/sealedsecret.yaml") . | sha256sum }}
+        {{- end }}
       {{- end }}
     spec:
       securityContext:
@@ -35,9 +40,14 @@ spec:
             - { name: {{ $k }}, value: {{ $v | quote }} }
             {{- end }}
             {{- end }}
-          {{- if .Values.config }}
+          {{- if or .Values.config .Values.secrets }}
           envFrom:
+            {{- if .Values.config }}
             - configMapRef: { name: {{ .Values.name }}-env }
+            {{- end }}
+            {{- if .Values.secrets }}
+            - secretRef: { name: {{ .Values.name }}-secret }
+            {{- end }}
           {{- end }}
           ports:
             - { name: http, containerPort: {{ .Values.containerPort }} }

@@ -29,3 +29,5 @@ configFiles: {}           # file, vd. { application.yaml: "app:\n  feature-x: tr
 configMountPath: /config
 configFilesEnv:           # chỉ thêm khi có configFiles: Spring đọc thêm file trong /config/
   SPRING_CONFIG_ADDITIONAL_LOCATION: "optional:file:/config/"
+# Secret ĐÃ MÃ HOÁ bằng kubeseal (demo-gitops/scripts/seal.sh). Giải mã chỉ được trên cụm, đúng tên <svc>-secret + namespace.
+secrets: {}               # vd. { DB_PASSWORD: "AgBy3k…" } → biến môi trường DB_PASSWORD

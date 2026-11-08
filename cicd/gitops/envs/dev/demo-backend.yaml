@@ -1,7 +1,7 @@
 # demo-backend — dev: chỉ những gì khác giữa các môi trường (mặc định trong helm-charts/demo-backend).
 # Dòng "  tag:" do Jenkins cập nhật — giữ nguyên định dạng.
 env: dev
-chartVersion: 0.4.0
+chartVersion: 0.5.0
 replicaCount: 1
 image:
   tag: "3c591f57"
@@ -17,3 +17,7 @@ configFiles:                  # → file /config/application.yaml (Spring tự �
     app:
       region: asia-southeast1
       max-items: 50
+
+# Secret đã mã hoá (scripts/seal.sh dev demo-backend <KEY>). Chỉ giải mã được trên cụm.
+secrets:
+  DB_PASSWORD: "AgCRcmv89K+G5BJr9uHBQCIctm2jpbhvx3WhOTAfq4m5IPBLTZiH/ZRKT1+02qlEAXXRv++Aw2+/PFkr4+RZO7VkKAhQRnZqCgwBJRQz5iTMETJqKxsOQYDjzhECFZuArq6NsSyjSSo4O/4QEhVIphlwBeR4NzGbrEakK+n3lUdyLj4cVRCXtY7rvsI6G1xPHMC/F20KLfu9fJVclebkw2tFcJuzvbnVj74HM+hPtbG4kj8/CxAVSd+5KIMU6Zey7gl+SI38bTHsBH5mP2mGd2fYxRUOKMUlLXMdt/kDFJGJgJ/2IEYBAnVTb7TqWDUlgU/WD0k6y8frYcSqLtCRsY7n/o2rmZW9U+HwbK7dm6vsf6B5twd1OWyFNIOm3KGQGZhEdb4h9p1bmdnKN62i0TB/yhYJR1rP3GA+1v5GHujHTOHRuoLHctH1eUsTLH48H3/7WbUvzKCte+9OS7JAlC/bkarEEAJPomZBKhIwmA/Tc1Ph1Wr/YlNsMP923MpGKFYA/1ZmKoIv//ONU7u1xZO7VvBAdP32SG+OU4264SKHGKnsW1VowLt/d3Kd/ZZlcB3CCy/RLbyz1msT5M1oO8/7B0rvKjsiQLjNHFdKRfWvM65YvgG4WbaZxj1ZcIlFbI2EelBF2iKf99X8PZHKjIXmVrfaJbfkSdMBWPIwIAQtjskLdW4MDhK+BX/jwYI008vCkIGBQaxcPYAWWj4uQ8oUKBefHsfordc="

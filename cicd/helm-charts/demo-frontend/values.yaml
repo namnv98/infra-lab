@@ -28,3 +28,5 @@ config: {}                # biến môi trường cho container
 configFiles: {}           # file mount vào configMountPath, vd. { config.json: '{"apiBase":"/api"}' }
 configMountPath: /usr/share/nginx/html/config    # SPA đọc /config/config.json lúc chạy
 configFilesEnv: {}
+# Secret ĐÃ MÃ HOÁ bằng kubeseal (demo-gitops/scripts/seal.sh). Giải mã chỉ được trên cụm, đúng tên <svc>-secret + namespace.
+secrets: {}               # vd. { DB_PASSWORD: "AgBy3k…" } → biến môi trường DB_PASSWORD

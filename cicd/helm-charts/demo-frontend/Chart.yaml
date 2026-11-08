@@ -2,4 +2,4 @@ apiVersion: v2
 name: demo-frontend
 description: Helm chart của demo-frontend (lưu tập trung ở repo helm-charts). Tăng version khi sửa chart.
 type: application
-version: 0.4.0
+version: 0.5.0

@@ -1,9 +1,0 @@
-# Cấu hình DÙNG CHUNG cho mọi service ở staging → ConfigMap common-config (service tự envFrom).
-# KHÔNG đặt mật khẩu/token ở đây. Đổi giá trị: service KHÔNG tự restart — tăng commonConfigRevision ở service hoặc rollout restart.
-env: staging
-chartVersion: 0.1.0
-common:
-  TZ: Asia/Ho_Chi_Minh
-  APP_DOMAIN: demo-staging.34.124.251.119.nip.io
-  LOG_FORMAT: plain
-  NEXUS_URL: http://10.50.16.3:8081

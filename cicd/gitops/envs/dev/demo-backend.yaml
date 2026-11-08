@@ -9,7 +9,7 @@ ingress:
   host: demo-dev.34.124.251.119.nip.io
 
 # Cấu hình app cho dev. Khung file config/application.yaml nằm trong chart; ở đây chỉ cấp GIÁ TRỊ.
-config:                       # biến môi trường riêng của service (ngoài common-config)
+config:                       # biến môi trường riêng của service
   FEATURE_NEW_GREETING: "true"
 app:                          # → config/application.yaml trong chart
   region: asia-southeast1

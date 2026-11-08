@@ -30,9 +30,6 @@ configMountPath: /usr/share/nginx/html/config    # SPA đọc /config/config.jso
 configFilesEnv: {}
 # Secret ĐÃ MÃ HOÁ bằng kubeseal (demo-gitops/scripts/seal.sh). Giải mã chỉ được trên cụm, đúng tên <svc>-secret + namespace.
 secrets: {}               # vd. { DB_PASSWORD: "AgBy3k…" } → biến môi trường DB_PASSWORD
-# ConfigMap dùng chung của môi trường (chart env-commons, demo-gitops/envs/<env>/env-commons.yaml). "" = không dùng
-commonConfig: common-config
-commonConfigRevision: ""  # đổi chuỗi này (vd. "2") để buộc pod khởi động lại khi common-config đổi
 app:                      # giá trị đổ vào config/config.json (khung trong chart) — SPA đọc /config/config.json
   apiBase: /api
   features:

@@ -1,4 +1,0 @@
-# Ghi đè trong demo-gitops/envs/<env>/env-commons.yaml
-env: dev
-common: {}        # biến môi trường dùng chung → ConfigMap common-config (service envFrom tự động)
-commonFiles: {}   # file dùng chung → ConfigMap common-files (service nào cần thì tự mount)

@@ -31,9 +31,6 @@ configFilesEnv:           # chỉ thêm khi có configFiles: Spring đọc thêm
   SPRING_CONFIG_ADDITIONAL_LOCATION: "optional:file:/config/"
 # Secret ĐÃ MÃ HOÁ bằng kubeseal (demo-gitops/scripts/seal.sh). Giải mã chỉ được trên cụm, đúng tên <svc>-secret + namespace.
 secrets: {}               # vd. { DB_PASSWORD: "AgBy3k…" } → biến môi trường DB_PASSWORD
-# ConfigMap dùng chung của môi trường (chart env-commons, demo-gitops/envs/<env>/env-commons.yaml). "" = không dùng
-commonConfig: common-config
-commonConfigRevision: ""  # đổi chuỗi này (vd. "2") để buộc pod khởi động lại khi common-config đổi
 app:                      # giá trị đổ vào config/application.yaml (khung trong chart)
   region: asia-southeast1
   maxItems: 20

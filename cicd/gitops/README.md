@@ -20,7 +20,7 @@ bootstrap/root.yaml         áp dụng 1 lần lên cụm (app-of-apps)
 |---|---|---|
 | `dev` | Jenkins, mỗi build `main` | tự sync |
 | `staging` (UAT) | Jenkins, khi đánh tag `vX.Y.Z-rc.N` | tự sync |
-| `production` | Người có quyền (MR do Jenkins mở) | **không tự sync**: vào Argo CD xem diff rồi bấm **Sync** |
+| `production` | Người có quyền merge MR `promote/production-<svc>` (Jenkins mở khi đánh tag `vX.Y.Z`) | **không tự sync**: vào Argo CD xem diff rồi bấm **Sync** |
 
 - **Thêm service:** chart `helm-charts/<svc>/` lên Nexus, rồi thêm `envs/<env>/<svc>.yaml` (có `chartVersion`).
 - **Thêm môi trường:** thêm thư mục `envs/<env>/`. App deploy vào namespace `demo-<env>`.

@@ -7,24 +7,24 @@
  * Trả về danh sách chart **ứng dụng** vừa được đẩy mới (dùng để cập nhật repo GitOps).
  */
 def call(Map cfg) {
-  def d = cicdConfig()
-  def c = [helmImage: 'alpine/helm:3.19.0', helmRepo: "${d.nexusUrl}/repository/helm-hosted",
-           credentialsId: d.registryCredentialsId, push: false] + cfg
-  def helm = { String args -> sh "docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD\":/w -w /w ${c.helmImage} ${args}" }
-  def isLibrary = { String ch -> readFile("${ch}/Chart.yaml") =~ /(?m)^type:\s*library\s*$/ }
+    def d = cicdConfig()
+    def c = [helmImage    : 'alpine/helm:3.19.0', helmRepo: "${d.nexusUrl}/repository/helm-hosted",
+             credentialsId: d.registryCredentialsId, push: false] + cfg
+    def helm = { String args -> sh "docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD\":/w -w /w ${c.helmImage} ${args}" }
+    def isLibrary = { String ch -> readFile("${ch}/Chart.yaml") =~ /(?m)^type:\s*library\s*$/ }
 
-  c.charts.each { ch ->
-    if (readFile("${ch}/Chart.yaml").contains('dependencies:')) helm("dependency update ${ch}")
-    helm("lint ${ch}")
-    if (!isLibrary(ch)) helm("template t ${ch} >/dev/null")
-  }
-  if (!c.push) return []
+    c.charts.each { ch ->
+        if (readFile("${ch}/Chart.yaml").contains('dependencies:')) helm("dependency update ${ch}")
+        helm("lint ${ch}")
+        if (!isLibrary(ch)) helm("template t ${ch} >/dev/null")
+    }
+    if (!c.push) return []
 
-  sh 'rm -rf .helm-packages && mkdir -p .helm-packages && rm -f .helm-published'
-  c.charts.each { ch -> helm("package ${ch} -d .helm-packages") }
-  withCredentials([usernamePassword(credentialsId: c.credentialsId, usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASS')]) {
-    withEnv(["HELM_REPO=${c.helmRepo}", "CHARTS=${c.charts.join(' ')}"]) {
-      sh '''#!/bin/bash
+    sh 'rm -rf .helm-packages && mkdir -p .helm-packages && rm -f .helm-published'
+    c.charts.each { ch -> helm("package ${ch} -d .helm-packages") }
+    withCredentials([usernamePassword(credentialsId: c.credentialsId, usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASS')]) {
+        withEnv(["HELM_REPO=${c.helmRepo}", "CHARTS=${c.charts.join(' ')}"]) {
+            sh '''#!/bin/bash
         set -eu
         touch .helm-published
         for d in $CHARTS; do
@@ -42,7 +42,7 @@ def call(Map cfg) {
         done
         rm -rf .helm-packages
       '''
+        }
     }
-  }
-  return readFile('.helm-published').trim().split('\n').findAll { it }.collect { l -> def p = l.split(' '); [name: p[0], version: p[1]] }
+    return readFile('.helm-published').trim().split('\n').findAll { it }.collect { l -> def p = l.split(' '); [name: p[0], version: p[1]] }
 }

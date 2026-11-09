@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Cập nhật tag image của một app trong một môi trường của repo GitOps (envs/<env>/<app>.yaml).
-#   ci/update-gitops.sh <env> push   → commit thẳng lên main (staging: Argo CD tự deploy)
-#   ci/update-gitops.sh <env> mr     → đẩy nhánh promote/<env>-<tag> + tạo Merge Request (production: người duyệt merge)
+# Sửa một giá trị trong repo GitOps (envs/<env>/<app>.yaml) rồi đẩy lên — đây là cách Jenkins "deploy" (không gọi vào k8s).
+#   update-gitops.sh <env> push   → commit thẳng lên main (dev, UAT: Argo CD tự sync)
+#   update-gitops.sh <env> mr     → nhánh promote/<env>-<app>[-chart] + Merge Request (production; staging cho chart)
+#                                   mỗi env + app chỉ MỘT MR: bản mới đè lên MR đang mở (không để MR cũ bị merge nhầm)
+# KIND=image (mặc định) sửa dòng "  tag:", KIND=chart sửa "chartVersion:".
 # Gọi qua vars/gitopsUpdate.groovy. Cần env: APP_NAME, TAG, GITOPS_REPO, GITOPS_KEY (SSH key có quyền ghi repo GitOps; gitlab.com phải có trong known_hosts).
 set -euo pipefail
 ENV_NAME=$1 MODE=$2
@@ -53,19 +55,23 @@ case $MODE in
     echo "Đã cập nhật $ENV_NAME → $TAG (Argo CD sẽ tự sync)" ;;
   mr)
     SUFFIX=""; [[ ${KIND:-image} == chart ]] && SUFFIX="-chart"
-    BRANCH="promote/$ENV_NAME-$APP_NAME$SUFFIX-$TAG"
-    # Build lại cùng commit → nhánh promote (và MR) đã có → không làm gì
-    if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
-      echo "MR $BRANCH đã có — không tạo lại"; exit 0
-    fi
+    BRANCH="promote/$ENV_NAME-$APP_NAME$SUFFIX"
     git checkout -q -b "$BRANCH"
     git commit -q -m "$MSG"
-    # GitLab push options: tạo MR ngay khi push (không cần API token)
-    git push -q origin "$BRANCH" \
+    ACTION="Đã mở"
+    if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+      git fetch -q --depth 1 origin "$BRANCH"
+      if git diff --quiet FETCH_HEAD HEAD -- "$VALUES"; then
+        echo "MR $BRANCH đã ở $WHAT $TAG — không làm gì"; exit 0
+      fi
+      ACTION="Đã cập nhật"   # MR đang mở bản cũ → đè bằng bản mới (dựng lại từ main mới nhất)
+    fi
+    # GitLab push options: tạo MR (hoặc cập nhật MR đang mở của nhánh này) ngay khi push, không cần API token
+    git push -q --force origin "$BRANCH" \
       -o merge_request.create -o merge_request.target=main \
       -o merge_request.remove_source_branch \
-      -o "merge_request.title=Promote $MSG" \
-      -o "merge_request.description=$WHAT $TAG đã chạy trên staging. Merge để deploy $ENV_NAME."
-    echo "Đã mở MR $BRANCH → main (merge để deploy $ENV_NAME)" ;;
+      -o "merge_request.title=Promote $ENV_NAME: $WHAT $TAG" \
+      -o "merge_request.description=$MSG. Merge để deploy $ENV_NAME (production: merge xong vào Argo CD bấm Sync)."
+    echo "$ACTION MR $BRANCH → main: $WHAT $TAG (merge để deploy $ENV_NAME)" ;;
   *) echo "MODE phải là push | mr"; exit 1 ;;
 esac

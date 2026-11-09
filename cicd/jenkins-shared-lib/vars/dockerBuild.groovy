@@ -6,11 +6,11 @@
  * Trả về "<image>:<tag>".
  */
 def call(Map cfg) {
-  def ref     = "${cfg.image}:${cfg.tag}"
-  def args    = (cfg.buildArgs ?: [:]).collect { k, v -> "--build-arg ${k}=${v}" }.join(' ')
-  def secrets = (cfg.secrets ?: [:]).collect { k, v -> "--secret id=${k},src=${v}" }.join(' ')
-  def target  = cfg.target ? "--target ${cfg.target}" : ''
-  def pull    = cfg.pull ? '--pull' : ''
-  sh "DOCKER_BUILDKIT=1 docker build ${pull} ${target} ${args} ${secrets} -t ${ref} ${cfg.context ?: '.'}"
-  return ref
+    def ref = "${cfg.image}:${cfg.tag}"
+    def args = (cfg.buildArgs ?: [:]).collect { k, v -> "--build-arg ${k}=${v}" }.join(' ')
+    def secrets = (cfg.secrets ?: [:]).collect { k, v -> "--secret id=${k},src=${v}" }.join(' ')
+    def target = cfg.target ? "--target ${cfg.target}" : ''
+    def pull = cfg.pull ? '--pull' : ''
+    sh "DOCKER_BUILDKIT=1 docker build ${pull} ${target} ${args} ${secrets} -t ${ref} ${cfg.context ?: '.'}"
+    return ref
 }

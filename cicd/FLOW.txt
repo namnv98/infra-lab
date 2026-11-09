@@ -30,20 +30,24 @@ uat (k8s, namespace demo-staging)
 1. dev test ổn trên dev -> tạo tag trên commit đó, dạng vX.Y.Z-rc.N, vd: v0.1.0-rc.1 -> gitlab gửi webhook sang jenkins
 -> jenkins chỉ build tag tạo trong vòng 1 ngày
 2. jenkins KHÔNG build lại: lấy image đã build ở dev (demo-backend:<commit>) gắn thêm tên 0.1.0-rc.1 rồi đẩy lên nexus
--> cùng 1 image (cùng digest) với bản đã chạy ở dev; nếu chưa có (commit chưa qua main) thì mới build
+-> cùng 1 image (cùng digest) với bản đã chạy ở dev
+-> commit chưa qua main (chưa có image <commit>) -> build LỖI, không tự build lại
 3. jenkins ghi version mới vào repo gitops (envs/staging) và push thẳng
 4. argocd thấy gitops thay đổi -> lấy chart từ nexus + values trong envs/staging -> tự deploy lên uat
-5. cùng lúc đó jenkins mở sẵn 1 merge request lên prod: nhánh promote/production-<svc>-0.1.0-rc.1
--> UAT lỗi thì sửa code, merge main, đánh tag rc tiếp theo (v0.1.0-rc.2), MR cũ đóng đi
+-> UAT lỗi thì sửa code, merge main, đánh tag rc tiếp theo (v0.1.0-rc.2) trên commit mới
 
 prod (k8s, namespace demo-production)
 1. uat deploy xong và chạy ổn
-2. người triển khai vào gitlab, xem và merge MR promote/production-... (MR chỉ sửa envs/production/<svc>.yaml)
+2. tạo tag bản chính thức vX.Y.Z trên ĐÚNG commit đã qua uat, vd: v0.1.0 (cùng commit với v0.1.0-rc.2) -> webhook sang jenkins
+-> jenkins kiểm tra commit đó phải có tag v0.1.0-rc.N, không có -> build LỖI (chưa qua uat thì không lên prod)
+3. jenkins KHÔNG build lại: gắn thêm tên 0.1.0 cho image <commit> rồi đẩy lên nexus
+4. jenkins mở merge request lên prod: nhánh promote/production-<svc> (chỉ sửa envs/production/<svc>.yaml)
+-> mỗi service chỉ có 1 MR prod: phát hành bản mới khi MR cũ chưa merge -> MR đó được ĐÈ bằng bản mới (không merge nhầm bản cũ)
+5. người triển khai vào gitlab, xem và merge MR
 -> dùng đúng image đang chạy ở uat, không build lại
 -> nên bật protected branch cho main của demo-gitops để chỉ người có quyền được merge (CHƯA bật)
-3. argocd báo app <svc>-production OutOfSync nhưng không tự deploy (prod tắt auto sync)
-4. khi muốn lên prod, người có quyền vào argocd xem diff, bấm sync
-5. (tuỳ chọn) đánh tag vX.Y.Z (vd: v0.1.0) để đánh dấu bản phát hành -> jenkins gắn thêm tên 0.1.0 cho image, không deploy
+6. argocd báo app <svc>-production OutOfSync nhưng không tự deploy (prod tắt auto sync)
+7. khi muốn lên prod, người có quyền vào argocd xem diff, bấm sync
 
 4. Luồng helm chart (khi sửa khuôn deploy: probe, resource, volume, ingress, khung file config...)
 -> sửa code service KHÔNG cần build lại chart
@@ -52,7 +56,7 @@ prod (k8s, namespace demo-production)
 2. jenkins đóng gói chart, đẩy lên nexus helm-hosted
 -> version đã có trên nexus: nội dung giống thì bỏ qua, khác thì báo lỗi (phải tăng version)
 3. jenkins sửa chartVersion trong envs/dev/<svc>.yaml và push thẳng -> argocd tự deploy dev
-4. jenkins mở 2 MR: promote/staging-<svc>-chart-0.8.0 và promote/production-<svc>-chart-0.8.0
+4. jenkins mở 2 MR: promote/staging-<svc>-chart và promote/production-<svc>-chart (có version mới thì đè lên MR đang mở)
 5. merge MR staging -> uat tự deploy; ổn thì merge MR production -> vào argocd bấm sync
 
 5. Cấu hình và secret (cùng nằm trong envs/<env>/<svc>.yaml)

@@ -5,11 +5,11 @@
  *   withMavenSettings(credentialsId: 'nexus-ci', nexusUrl: 'http://10.50.16.3:8081') { settings -> ... }
  */
 def call(Map cfg = [:], Closure body) {
-  def nexus = cfg.nexusUrl ?: 'http://10.50.16.3:8081'
-  def path  = "${env.WORKSPACE}@tmp/maven-settings-${env.BUILD_NUMBER}.xml"
-  withCredentials([usernamePassword(credentialsId: cfg.credentialsId ?: 'nexus-ci', usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASS')]) {
-    try {
-      writeFile file: path, text: """<settings>
+    def nexus = cfg.nexusUrl ?: 'http://10.50.16.3:8081'
+    def path = "${env.WORKSPACE}@tmp/maven-settings-${env.BUILD_NUMBER}.xml"
+    withCredentials([usernamePassword(credentialsId: cfg.credentialsId ?: 'nexus-ci', usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASS')]) {
+        try {
+            writeFile file: path, text: """<settings>
   <servers>
     <server><id>nexus</id><username>${env.NEXUS_USER}</username><password>${xmlEscape(env.NEXUS_PASS)}</password></server>
   </servers>
@@ -28,14 +28,14 @@ def call(Map cfg = [:], Closure body) {
   <activeProfiles><activeProfile>nexus</activeProfile></activeProfiles>
 </settings>
 """
-      body(path)
-    } finally {
-      sh "rm -f '${path}'"
+            body(path)
+        } finally {
+            sh "rm -f '${path}'"
+        }
     }
-  }
 }
 
 @NonCPS
 private static String xmlEscape(String s) {
-  s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
+    s.replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;').replace('"', '&quot;')
 }

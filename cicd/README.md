@@ -8,7 +8,7 @@ dev push ─▶ GitLab namnv-group1/<repo> ──(webhook, quét dự phòng 1 g
   demo-frontend  servicePipeline  : test (vitest) + vite build + image nginx
                                     (main) push Nexus docker 10.50.16.3:8082/<service>:<commit>
                                                                      ▼
-            GitLab namnv-group1/demo-gitops ◀── commit tag staging (thẳng main) + MR "Promote production"
+            GitLab namnv-group1/demo-gitops ◀── commit tag dev / staging (thẳng main) + MR "Promote production" (tag vX.Y.Z)
                         │  (values + phiên bản chart)
   helm-charts   helmChartPipeline: helm lint → (main) package + push ──▶ Nexus helm-hosted (<service>-<semver>.tgz)
                         │                                                       │
@@ -39,12 +39,13 @@ dev push ─▶ GitLab namnv-group1/<repo> ──(webhook, quét dự phòng 1 g
 |---|---|---|
 | Push nhánh khác / MR | test + build image (không push) | — |
 | Merge vào `main` | test → build image `<commit>` → push Nexus → sửa `envs/dev/<svc>.yaml` | **dev** tự sync |
-| Tag `vX.Y.Z-rc.N` | **không build lại**: gắn tag `X.Y.Z-rc.N` cho image `<commit>` → sửa `envs/staging/` → mở MR production | **staging (UAT)** tự sync |
+| Tag `vX.Y.Z-rc.N` | **không build lại**: gắn tên `X.Y.Z-rc.N` cho image `<commit>` → sửa `envs/staging/` (commit chưa qua main → lỗi) | **staging (UAT)** tự sync |
+| Tag `vX.Y.Z` trên commit đã có tag rc | kiểm tra đã qua UAT → gắn tên `X.Y.Z` cho cùng image → mở / cập nhật MR `promote/production-<svc>` | — |
 | Merge MR *Promote production* | — | **production**: vào Argo CD xem diff, bấm **Sync** |
-| Tag `vX.Y.Z` (bản chính thức) | gắn tag `X.Y.Z` cho cùng image, không deploy | đánh dấu bản phát hành |
 | Chart mới (`helm-charts`, tăng version) | đẩy lên Nexus → sửa `chartVersion` ở `envs/dev/` → mở MR staging + production | dev tự sync |
 
 - **Ví dụ lên UAT:** `git tag -a v1.4.0-rc.1 -m "…" <commit đã chạy ổn trên dev> && git push origin v1.4.0-rc.1`.
+- **Ví dụ lên prod:** UAT ổn → `git tag -a v1.4.0 -m "…" v1.4.0-rc.1^{} && git push origin v1.4.0` → merge MR `promote/production-<svc>` → Sync trên Argo CD.
 - **Service mới:** repo source có Dockerfile (stage `test`) và `Jenkinsfile` với `servicePipeline(name: '<svc>')`; thêm chart `helm-charts/<svc>/`; thêm `demo-gitops/envs/{dev,staging,production}/<svc>.yaml` (ApplicationSet tự tạo app); tạo job Multibranch (bật build tag).
 - **Rollback:** revert commit trong `demo-gitops/envs/<env>/`. Production nhớ bấm Sync.
 

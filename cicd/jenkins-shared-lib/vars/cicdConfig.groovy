@@ -15,6 +15,7 @@ def call() {
         gitCredentialsId     : 'gitlab-app-ssh',                               // SSH key đọc repo code (kiểm tra tag rc khi release)
         gitopsRepo           : 'git@gitlab.com:namnv-group1/demo-gitops.git',  // repo GitOps
         gitopsCredentialsId  : 'gitlab-gitops-ssh',                            // SSH key ghi repo GitOps
+        gitopsNamespacePrefix: 'demo-',                                        // namespace = <prefix><env> (khớp ApplicationSet)
 
         // Nhánh và môi trường
         releaseBranch        : 'main',                          // main → image <commit> → dev
@@ -27,5 +28,6 @@ def call() {
         mavenImage           : 'maven:3.9-eclipse-temurin-21',
         helmImage            : 'alpine/helm:3.19.0',
         craneImage           : 'gcr.io/go-containerregistry/crane:v0.20.3',
+        kubeconformImage     : 'ghcr.io/yannh/kubeconform:v0.6.7',
     ]
 }

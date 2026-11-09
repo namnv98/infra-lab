@@ -1,0 +1,4 @@
+@Library('cicd-lib') _
+
+// Kiểm tra mọi môi trường (render chart với values từng env, schema k8s, image tồn tại) — xem cicd-lib vars/gitopsPipeline.groovy
+gitopsPipeline()

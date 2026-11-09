@@ -70,6 +70,13 @@ prod (k8s, namespace demo-production)
 -> nhánh release/* chạy giống hotfix/* (dùng khi muốn chốt bản phát hành trên nhánh riêng)
 -> khẩn cấp không kịp: revert / sửa tay envs/production về image cũ đã chạy ổn (qua MR) rồi bấm sync
 
+4c. Kiểm tra repo gitops (jenkins job demo-gitops, chạy trên MỌI nhánh)
+- với từng envs/<env>/<svc>.yaml: chart chartVersion có trên nexus -> helm template với đúng values đó (như argocd)
+  -> kubeconform (manifest hợp lệ với k8s) -> mọi image nội bộ có trên registry
+- nhánh promote/* (MR jenkins mở): biết MR hỏng TRƯỚC khi merge -> MR đỏ thì không merge
+- main: phát hiện ngay commit làm hỏng môi trường (sửa tay sai, chart mới thiếu giá trị...)
+- kết quả xem trên jenkins (muốn hiện xanh/đỏ trên MR gitlab cần token API gitlab - chưa làm)
+
 5. Cấu hình và secret (cùng nằm trong envs/<env>/<svc>.yaml)
 - config:   biến môi trường riêng của service theo môi trường -> ConfigMap <svc>-env
 - app:      giá trị điền vào khung file config trong chart (helm-charts/<svc>/config/*) -> ConfigMap <svc>-files, mount vào /config

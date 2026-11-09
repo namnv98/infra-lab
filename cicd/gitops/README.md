@@ -27,6 +27,7 @@ bootstrap/root.yaml         áp dụng 1 lần lên cụm (app-of-apps)
 - **Cấu hình 2 lớp:** (1) riêng service: `config` (env) và `app` (giá trị cho file config trong chart) (2) secret: `secrets`. Khoá trùng: secret thắng.
 - **Đổi cấu hình service** (`config`, `app`, `secrets`): pod tự khởi động lại nhờ checksum. Không để mật khẩu/token trong `config`.
 - **Thêm / đổi secret** (chart ≥ 0.5.0): `scripts/seal.sh <env> <svc> DB_PASSWORD` (cần `kubeseal` v0.40.0; giá trị nhập ẩn), rồi dán dòng in ra vào `secrets:` của `envs/<env>/<svc>.yaml`. Bản mã hoá chỉ dùng được cho đúng môi trường và service đó; Git không chứa giá trị thật. Public cert: `sealed-secrets-pub-cert.pem`. Private key chỉ nằm trên cụm (`kube-system`, controller `sealed-secrets-controller`) — **phải sao lưu ra nơi an toàn**, mất key là không giải mã lại được.
+- **Kiểm tra tự động:** Jenkins job `demo-gitops` chạy trên mọi nhánh (`Jenkinsfile` → `gitopsPipeline()`): render chart với values của từng môi trường đúng như Argo CD, kiểm tra schema Kubernetes và image có trên Nexus. MR `promote/*` đỏ thì đừng merge.
 - **Rollback:** revert commit trong `envs/`. Production nhớ bấm Sync.
 
 Mỗi môi trường một host (`demo-dev`, `demo-staging`, `demo-production` .34.124.251.119.nip.io): `/` → demo-frontend, `/api` → demo-backend.

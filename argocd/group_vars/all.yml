@@ -29,6 +29,11 @@ argocd_ingress_class: traefik         # k3s mặc định traefik; nginx: "nginx
 # URL hiển thị / dùng cho link trong Argo CD
 argocd_url: "{{ ('https://' ~ argocd_ingress_host) if argocd_ingress_host else ('http://' ~ ansible_host ~ ':' ~ argocd_nodeport) }}"
 
+# --- Đồng bộ ---
+# Chu kỳ Argo CD tự kiểm tra repo Git / Helm (mặc định upstream 180s). Có webhook GitLab → Argo CD thì thay đổi được
+# nhận ngay, chu kỳ này chỉ còn là dự phòng. Ít app (vài chục) đặt 30s–60s không đáng kể tải.
+argocd_reconciliation_timeout: 30s
+
 # --- Tài khoản ---
 # Tự sinh lần đầu, lưu ở credentials/ (đã gitignore). Muốn tự đặt: ghi đè (nên dùng ansible-vault).
 argocd_admin_password: "{{ lookup('ansible.builtin.password', playbook_dir ~ '/credentials/argocd_admin_password', length=24, chars=['ascii_letters', 'digits']) }}"

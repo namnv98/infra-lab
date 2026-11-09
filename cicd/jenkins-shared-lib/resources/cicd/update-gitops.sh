@@ -3,7 +3,7 @@
 #   update-gitops.sh <env> push   → commit thẳng lên main (dev, UAT: Argo CD tự sync)
 #   update-gitops.sh <env> mr     → nhánh promote/<env>-<app>[-chart] + Merge Request (production; staging cho chart)
 #                                   mỗi env + app chỉ MỘT MR: bản mới đè lên MR đang mở (không để MR cũ bị merge nhầm)
-# KIND=image (mặc định) sửa dòng "  tag:", KIND=chart sửa "chartVersion:".
+# KIND=image (mặc định) sửa image.tag, KIND=chart sửa chartVersion — chỉ đúng khoá đó, giữ nguyên phần còn lại của file.
 # Gọi qua vars/gitopsUpdate.groovy. Cần env: APP_NAME, TAG, GITOPS_REPO, GITOPS_KEY (SSH key có quyền ghi repo GitOps; gitlab.com phải có trong known_hosts).
 set -euo pipefail
 ENV_NAME=$1 MODE=$2
@@ -11,34 +11,41 @@ ENV_NAME=$1 MODE=$2
 export GIT_SSH_COMMAND="ssh -i $GITOPS_KEY -o IdentitiesOnly=yes -o BatchMode=yes"
 
 WORK=$(mktemp -d); trap 'rm -rf "$WORK"' EXIT
-git clone -q --depth 20 "$GITOPS_REPO" "$WORK/gitops"
+git clone -q --depth 1 "$GITOPS_REPO" "$WORK/gitops"
 cd "$WORK/gitops"
 git config user.name  "Jenkins CI"
 git config user.email "jenkins@ci.local"
 
-# KIND=image (mặc định): image tag trong envs/<env>/<app>.yaml
-# KIND=chart            : version chart (chartVersion) trong envs/<env>/<app>.yaml (ApplicationSet đọc giá trị này)
+# Sửa đúng một khoá YAML, giữ nguyên định dạng / comment còn lại của file:
+#   KIND=image : image.tag    (dòng "  tag:" nằm trong khối "image:" ở cấp đầu)
+#   KIND=chart : chartVersion (cấp đầu)
+# Không thấy khoá, hoặc thấy nhiều hơn một → lỗi (không đoán).
+yaml_key() {   # yaml_key get|set <file> <image.tag|chartVersion> [value]
+  awk -v op="$1" -v key="$3" -v val="${4:-}" '
+    function value(line) { sub(/^[^:]*:[[:space:]]*/, "", line); sub(/[[:space:]]+#.*$/, "", line); gsub(/"/, "", line); return line }
+    /^[^[:space:]#]/ { block = $0; sub(/:.*/, "", block) }                      # khoá cấp đầu hiện tại
+    (key == "chartVersion" && /^chartVersion:/) || (key == "image.tag" && block == "image" && /^  tag:/) {
+      n++
+      if (op == "get") { print value($0); next }
+      comment = ""; if (match($0, /[[:space:]]+#.*$/)) comment = substr($0, RSTART)
+      if (key == "chartVersion") print "chartVersion: " val comment; else print "  tag: \"" val "\"" comment
+      next
+    }
+    op == "set" { print }
+    END { if (n != 1) { print "cần đúng 1 khoá " key ", thấy " n+0 > "/dev/stderr"; exit 3 } }' "$2"
+}
+
+VALUES="envs/$ENV_NAME/$APP_NAME.yaml"
 case ${KIND:-image} in
-  image)
-    VALUES="envs/$ENV_NAME/$APP_NAME.yaml"
-    [[ -f $VALUES ]] || { echo "Không có $VALUES"; exit 1; }
-    CURRENT=$(sed -nE 's/^  tag: "?([^"]*)"?$/\1/p' "$VALUES")
-    WHAT="$APP_NAME" ;;
-  chart)
-    VALUES="envs/$ENV_NAME/$APP_NAME.yaml"
-    [[ -f $VALUES ]] || { echo "Không có $VALUES — chart $APP_NAME chưa được dùng ở $ENV_NAME, bỏ qua"; exit 0; }
-    CURRENT=$(sed -nE 's/^chartVersion: "?([^"]*)"?$/\1/p' "$VALUES")
-    WHAT="chart $APP_NAME" ;;
+  image) KEY=image.tag;    WHAT="$APP_NAME";       [[ -f $VALUES ]] || { echo "Không có $VALUES"; exit 1; } ;;
+  chart) KEY=chartVersion; WHAT="chart $APP_NAME"; [[ -f $VALUES ]] || { echo "Không có $VALUES — chart $APP_NAME chưa được dùng ở $ENV_NAME, bỏ qua"; exit 0; } ;;
   *) echo "KIND phải là image | chart"; exit 1 ;;
 esac
+CURRENT=$(yaml_key get "$VALUES" "$KEY") || { echo "$VALUES: không đọc được $KEY"; exit 1; }
 if [[ $CURRENT == "$TAG" ]]; then
   echo "$ENV_NAME đã ở $WHAT $TAG — không làm gì"; exit 0
 fi
-if [[ ${KIND:-image} == chart ]]; then
-  sed -i -E "s/^chartVersion: .*/chartVersion: $TAG/" "$VALUES"
-else
-  sed -i -E "s/^  tag: .*/  tag: \"$TAG\"/" "$VALUES"
-fi
+yaml_key set "$VALUES" "$KEY" "$TAG" > "$VALUES.new" && mv "$VALUES.new" "$VALUES"
 git add "$VALUES"
 MSG="$ENV_NAME: $WHAT $CURRENT → $TAG"
 

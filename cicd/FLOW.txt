@@ -59,6 +59,17 @@ prod (k8s, namespace demo-production)
 4. jenkins mở 2 MR: promote/staging-<svc>-chart và promote/production-<svc>-chart (có version mới thì đè lên MR đang mở)
 5. merge MR staging -> uat tự deploy; ổn thì merge MR production -> vào argocd bấm sync
 
+4b. Hotfix (prod lỗi, main đã có code mới chưa phát hành được)
+1. tạo nhánh hotfix từ đúng bản đang chạy prod: git checkout -b hotfix/0.2.2 v0.2.1
+2. sửa lỗi, commit, push nhánh hotfix/0.2.2 -> jenkins test, build, push image <commit>
+-> KHÔNG deploy dev (dev đang chạy code mới của main)
+3. tạo tag v0.2.2-rc.1 trên nhánh hotfix -> staging (kiểm tra nhanh lỗi đã hết)
+-> staging bị đè bản đang test dở của version sau; hotfix xong đánh lại / chạy lại tag rc của version đó
+4. tạo tag v0.2.2 cùng commit -> MR promote/production-<svc> -> merge -> argocd bấm sync
+5. đưa bản sửa về main: merge hotfix/0.2.2 vào main (hoặc cherry-pick), rồi xoá nhánh hotfix
+-> nhánh release/* chạy giống hotfix/* (dùng khi muốn chốt bản phát hành trên nhánh riêng)
+-> khẩn cấp không kịp: revert / sửa tay envs/production về image cũ đã chạy ổn (qua MR) rồi bấm sync
+
 5. Cấu hình và secret (cùng nằm trong envs/<env>/<svc>.yaml)
 - config:   biến môi trường riêng của service theo môi trường -> ConfigMap <svc>-env
 - app:      giá trị điền vào khung file config trong chart (helm-charts/<svc>/config/*) -> ConfigMap <svc>-files, mount vào /config
@@ -70,14 +81,15 @@ prod (k8s, namespace demo-production)
 - lên uat / prod: copy giá trị config cần thiết sang envs/staging, envs/production; secret phải seal lại cho từng môi trường
 
 6. Lib (demo-lib, chỉ build jar, không docker)
-1. nhánh khác / MR: jenkins chạy mvn verify (test)
-2. merge vào main -> jenkins chạy mvn deploy lên nexus
--> version trong pom.xml có -SNAPSHOT (vd: 1.0.0-SNAPSHOT) -> maven-snapshots (đẩy đè được)
--> version không có -SNAPSHOT (vd: 1.0.0) -> maven-releases (mỗi version chỉ đẩy được 1 lần)
-3. chốt bản chính thức: sửa pom.xml bỏ -SNAPSHOT, merge main; sau đó tăng lên version SNAPSHOT tiếp theo
--> (CHƯA làm: phát hành theo tag git, chặn service dùng SNAPSHOT khi lên uat / prod)
+1. nhánh khác / MR: jenkins chạy mvn clean verify (test), dùng tài khoản nexus CHỈ ĐỌC
+2. merge vào main, pom.xml đang là X.Y.Z-SNAPSHOT (vd: 1.1.0-SNAPSHOT) -> jenkins chạy mvn clean deploy -> maven-snapshots
+-> pom.xml không phải SNAPSHOT thì main chỉ test, không phát hành
+3. chốt bản chính thức: tạo tag vX.Y.Z trên main, vd: v1.0.0 -> webhook sang jenkins
+-> jenkins đặt version 1.0.0 (chỉ trong lúc build, không sửa pom trên git) rồi mvn clean deploy -> maven-releases
+-> mỗi version chỉ phát hành được 1 lần (nexus chặn ghi đè)
+-> sau đó tăng pom.xml lên version SNAPSHOT tiếp theo (vd: 1.1.0-SNAPSHOT)
 4. service muốn dùng lib mới thì sửa version trong pom.xml của service
--> lên uat, prod chỉ nên dùng bản chính thức, không dùng snapshot
+-> lên uat, prod chỉ nên dùng bản chính thức, không dùng snapshot (CHƯA có bước chặn tự động)
 
 7. Rollback (tất cả là revert commit trên repo demo-gitops)
 dev  : revert commit trong envs/dev -> argocd tự deploy lại bản cũ

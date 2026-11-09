@@ -7,10 +7,17 @@
  */
 def call(Map cfg) {
     def ref = "${cfg.image}:${cfg.tag}"
-    def args = (cfg.buildArgs ?: [:]).collect { k, v -> "--build-arg ${k}=${v}" }.join(' ')
-    def secrets = (cfg.secrets ?: [:]).collect { k, v -> "--secret id=${k},src=${v}" }.join(' ')
-    def target = cfg.target ? "--target ${cfg.target}" : ''
-    def pull = cfg.pull ? '--pull' : ''
-    sh "DOCKER_BUILDKIT=1 docker build ${pull} ${target} ${args} ${secrets} -t ${ref} ${cfg.context ?: '.'}"
+    def args = ['docker', 'build']
+    if (cfg.pull) args << '--pull'
+    if (cfg.target) args += ['--target', cfg.target]
+    (cfg.buildArgs ?: [:]).each { k, v -> args += ['--build-arg', "${k}=${v}"] }
+    (cfg.secrets ?: [:]).each { k, v -> args += ['--secret', "id=${k},src=${v}"] }
+    args += ['-t', ref, cfg.context ?: '.']
+    sh "DOCKER_BUILDKIT=1 ${args.collect { shQuote(it as String) }.join(' ')}"
     return ref
+}
+
+@NonCPS
+private static String shQuote(String s) {
+    "'" + s.replace("'", "'\"'\"'") + "'"
 }

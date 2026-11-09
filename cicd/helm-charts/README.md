@@ -7,7 +7,7 @@ Helm chart của **từng service**, lưu tập trung ở repo này. Repo source
 | `demo-backend/` | Spring Boot API (`/api`, actuator probes, UID 10001) |
 | `demo-frontend/` | React + nginx (`/`, UID 101) |
 
-Mỗi chart độc lập, có đủ template Deployment, Service, Ingress, ConfigMap. Từ 0.4.0: `config` (biến môi trường) và `configFiles` (file mount ở `configMountPath`); khai báo theo môi trường trong `demo-gitops/envs/`. Từ 0.6.0: **khung file config nằm trong chart** (`config/*`, render bằng `tpl` với giá trị `.Values.app`). Từ 0.5.0: `secrets` (bản mã hoá Sealed Secrets) → SealedSecret `<svc>-secret` → `envFrom`. Từ 0.7.0: bỏ ConfigMap dùng chung `common-config` (chart env-commons).
+Mỗi chart độc lập, có đủ template Deployment, Service, Ingress, ConfigMap. Từ 0.4.0: `config` (biến môi trường) và `configFiles` (file mount ở `configMountPath`); khai báo theo môi trường trong `demo-gitops/envs/`. Từ 0.6.0: **khung file config nằm trong chart** (`config/*`, render bằng `tpl` với giá trị `.Values.app`). Từ 0.5.0: `secrets` (bản mã hoá Sealed Secrets) → SealedSecret `<svc>-secret` → `envFrom`. Từ 0.7.0: bỏ ConfigMap dùng chung `common-config` (chart env-commons). Từ 0.8.0: probe kiểm tra dày hơn (startup 2s, readiness 2–3s) để pod sẵn sàng sớm.
 
 **Thêm service:** copy một chart có sẵn sang thư mục mới, đổi `name` trong `Chart.yaml` và `values.yaml`.
 

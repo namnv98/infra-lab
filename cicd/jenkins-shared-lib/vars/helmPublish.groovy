@@ -8,8 +8,7 @@
  */
 def call(Map cfg) {
     def d = cicdConfig()
-    def c = [helmImage    : 'alpine/helm:3.19.0', helmRepo: "${d.nexusUrl}/repository/helm-hosted",
-             credentialsId: d.registryCredentialsId, push: false] + cfg
+    def c = [helmImage: d.helmImage, helmRepo: "${d.nexusUrl}/repository/helm-hosted", credentialsId: d.registryCredentialsId, push: false] + cfg
     def helm = { String args -> sh "docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD\":/w -w /w ${c.helmImage} ${args}" }
     def isLibrary = { String ch -> readFile("${ch}/Chart.yaml") =~ /(?m)^type:\s*library\s*$/ }
 
@@ -27,13 +26,14 @@ def call(Map cfg) {
             sh '''#!/bin/bash
         set -eu
         touch .helm-published
+        REMOTE=$(mktemp); trap 'rm -f "$REMOTE"' EXIT   # file tạm riêng, build song song không ghi đè nhau
         for d in $CHARTS; do
           n=$(awk '/^name:/{print $2; exit}' "$d/Chart.yaml"); v=$(awk '/^version:/{print $2; exit}' "$d/Chart.yaml")
           t=$(awk '/^type:/{print $2; exit}' "$d/Chart.yaml"); f=".helm-packages/$n-$v.tgz"; name=$(basename "$f")
           code=$(curl -s -o /dev/null -w '%{http_code}' -u "$NEXUS_USER:$NEXUS_PASS" "$HELM_REPO/$name")
           if [ "$code" = 200 ]; then
-            curl -s -u "$NEXUS_USER:$NEXUS_PASS" -o /tmp/remote-chart.tgz "$HELM_REPO/$name"
-            if cmp -s <(tar -xzOf /tmp/remote-chart.tgz) <(tar -xzOf "$f"); then echo "$name: đã có trên Nexus, giống hệt — bỏ qua"
+            curl -sf -u "$NEXUS_USER:$NEXUS_PASS" -o "$REMOTE" "$HELM_REPO/$name"
+            if cmp -s <(tar -xzOf "$REMOTE") <(tar -xzOf "$f"); then echo "$name: đã có trên Nexus, giống hệt — bỏ qua"
             else echo "$name: version đã tồn tại nhưng nội dung khác — hãy tăng version trong $d/Chart.yaml"; exit 1; fi
           else
             curl -sf -u "$NEXUS_USER:$NEXUS_PASS" --upload-file "$f" "$HELM_REPO/$name" && echo "$name: đã đẩy lên Nexus"

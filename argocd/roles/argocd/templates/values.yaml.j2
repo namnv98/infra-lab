@@ -14,6 +14,7 @@ configs:
     server.insecure: true
   cm:
     url: "{{ argocd_url }}"
+    timeout.reconciliation: "{{ argocd_reconciliation_timeout }}"
 
 # SSO (Dex) không dùng — tắt để bớt 1 pod. Bật lại qua argocd_extra_values nếu cần.
 dex:

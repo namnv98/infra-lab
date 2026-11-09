@@ -56,10 +56,10 @@ spec:
           {{- if gt (int .Values.probes.startupSeconds) 0 }}
           startupProbe:
             httpGet: { path: {{ .Values.probes.liveness }}, port: http }
-            periodSeconds: 5
-            failureThreshold: {{ div .Values.probes.startupSeconds 5 }}
+            periodSeconds: 2      # hỏi dày lúc khởi động → pod sẵn sàng sớm hơn
+            failureThreshold: {{ div .Values.probes.startupSeconds 2 }}
           {{- end }}
-          readinessProbe: { httpGet: { path: {{ .Values.probes.readiness }}, port: http }, periodSeconds: 5 }
+          readinessProbe: { httpGet: { path: {{ .Values.probes.readiness }}, port: http }, periodSeconds: 3 }
           livenessProbe: { httpGet: { path: {{ .Values.probes.liveness }}, port: http }, periodSeconds: 10 }
           resources: {{- toYaml .Values.resources | nindent 12 }}
           securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true }

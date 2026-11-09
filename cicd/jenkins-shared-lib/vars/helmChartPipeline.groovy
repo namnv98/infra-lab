@@ -1,6 +1,6 @@
 /**
  * Pipeline cho repo Helm chart tập trung (mỗi thư mục con có Chart.yaml là một chart; library chart dùng chung được).
- * @Library ('cicd-lib') _
+ *   @Library('cicd-lib') _
  *   helmChartPipeline()
  * Mọi nhánh     : dependency update + lint (+ template nếu không phải library)
  * releaseBranch : package + push Nexus (chỉ version mới) → với mỗi chart **ứng dụng** vừa phát hành:
@@ -13,7 +13,8 @@ def call(Map cfg = [:]) {
     pipeline {
         agent any
         options {
-            disableConcurrentBuilds(); timeout(time: 20, unit: 'MINUTES');
+            disableConcurrentBuilds()
+            timeout(time: 20, unit: 'MINUTES')
             buildDiscarder(logRotator(numToKeepStr: '20'))
         }
         stages {
@@ -22,7 +23,8 @@ def call(Map cfg = [:]) {
                     script {
                         sh 'git clean -ffdx'
                         // bỏ charts/, Chart.lock, .tgz còn sót từ build trước (vd. dependency đã gỡ)
-                        def charts = sh(script: 'for d in */; do [ -f "$d/Chart.yaml" ] && echo "${d%/}"; done', returnStdout: true).trim().split('\n') as List
+                        def charts = sh(script: 'for d in */; do [ -f "$d/Chart.yaml" ] && echo "${d%/}"; done; true', returnStdout: true).trim().split('\n').findAll { it } as List
+                        if (!charts) error('Không tìm thấy chart nào (thư mục con có Chart.yaml) trong repo')
                         echo "Charts: ${charts}"
                         env.PUBLISHED = helmPublish(charts: charts, push: env.BRANCH_NAME == c.releaseBranch).collect { "${it.name}:${it.version}" }.join(' ')
                         echo "Chart ứng dụng phát hành mới: ${env.PUBLISHED ?: '(không có)'}"
@@ -35,7 +37,7 @@ def call(Map cfg = [:]) {
                     script {
                         env.PUBLISHED.split(' ').each { p ->
                             def (n, v) = p.tokenize(':')
-                            gitopsUpdate(kind: 'chart', app: n, env: c.devEnv, mode: 'push', repo: c.gitopsRepo, tag: v, credentialsId: c.gitopsCredentialsId)
+                            gitopsUpdate(kind: 'chart', app: n, env: c.devEnv, mode: 'push', tag: v, repo: c.gitopsRepo, credentialsId: c.gitopsCredentialsId)
                         }
                     }
                 }

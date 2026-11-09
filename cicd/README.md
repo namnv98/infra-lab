@@ -42,6 +42,8 @@ dev push ─▶ GitLab namnv-group1/<repo> ──(webhook, quét dự phòng 1 g
 | Tag `vX.Y.Z-rc.N` | **không build lại**: gắn tên `X.Y.Z-rc.N` cho image `<commit>` → sửa `envs/staging/` (commit chưa qua main → lỗi) | **staging (UAT)** tự sync |
 | Tag `vX.Y.Z` trên commit đã có tag rc | kiểm tra đã qua UAT → gắn tên `X.Y.Z` cho cùng image → mở / cập nhật MR `promote/production-<svc>` | — |
 | Merge MR *Promote production* | — | **production**: vào Argo CD xem diff, bấm **Sync** |
+| Push nhánh `hotfix/*` / `release/*` | test → build → push image `<commit>` (không deploy dev) — rồi đánh tag rc / release trên nhánh đó | — |
+| Lib: merge `main` (pom `-SNAPSHOT`) / tag `vX.Y.Z` | `mvn clean deploy` → `maven-snapshots` / đặt version X.Y.Z → `maven-releases` | — |
 | Chart mới (`helm-charts`, tăng version) | đẩy lên Nexus → sửa `chartVersion` ở `envs/dev/` → mở MR staging + production | dev tự sync |
 
 - **Ví dụ lên UAT:** `git tag -a v1.4.0-rc.1 -m "…" <commit đã chạy ổn trên dev> && git push origin v1.4.0-rc.1`.

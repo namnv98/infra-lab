@@ -1,0 +1,27 @@
+# /etc/rancher/k3s/registries.yaml — mọi node k3s (master + worker), sửa xong restart k3s / k3s-agent từng node.
+# Cụm không ra Internet: containerd kéo MỌI image qua Nexus. Manifest / Helm / gitops giữ nguyên tên image gốc
+# (docker.io/..., ghcr.io/..., quay.io/...) — không phải sửa gì.
+# Mỗi nguồn một cổng riêng trên Nexus (map 1-1, tránh lấy nhầm image trùng tên ở nguồn khác).
+mirrors:
+  docker.io:
+    endpoint: ["http://10.50.16.3:8084"]          # docker-hub-proxy
+  ghcr.io:
+    endpoint: ["http://10.50.16.3:8085"]          # ghcr-proxy
+  quay.io:
+    endpoint: ["http://10.50.16.3:8086"]          # quay-proxy
+  gcr.io:
+    endpoint: ["http://10.50.16.3:8087"]          # gcr-proxy
+  public.ecr.aws:                                 # public.ecr.aws/docker/library/X = image chính thức Docker Hub
+    endpoint: ["http://10.50.16.3:8084"]
+    rewrite:
+      "^docker/library/(.*)": "library/$1"
+  "10.50.16.3:8082":                              # image app (docker-hosted)
+    endpoint: ["http://10.50.16.3:8082"]
+
+configs:                                          # user Nexus CHỈ ĐỌC (role docker-pull)
+  "10.50.16.3:8082": { auth: { username: k3s-pull, password: "__K3S_PULL_PASSWORD__" } }
+  "10.50.16.3:8084": { auth: { username: k3s-pull, password: "__K3S_PULL_PASSWORD__" } }
+  "10.50.16.3:8085": { auth: { username: k3s-pull, password: "__K3S_PULL_PASSWORD__" } }
+  "10.50.16.3:8086": { auth: { username: k3s-pull, password: "__K3S_PULL_PASSWORD__" } }
+  "10.50.16.3:8087": { auth: { username: k3s-pull, password: "__K3S_PULL_PASSWORD__" } }
+# Production (Nexus có HTTPS): đổi http:// → https://registry.cty:<port>, thêm  tls: { ca_file: ... }  nếu CA nội bộ.

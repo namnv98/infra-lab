@@ -1,0 +1,38 @@
+# Diễn tập: hiện trạng "công ty" — app kéo image từ Harbor (10.50.16.2:8880/apps/...) qua imagePullSecret harbor-cred
+apiVersion: v1
+kind: Namespace
+metadata: { name: drill }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: be-api, namespace: drill }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: be-api } }
+  template:
+    metadata: { labels: { app: be-api } }
+    spec:
+      imagePullSecrets: [{ name: harbor-cred }]
+      containers:
+      - name: app
+        image: 10.50.16.2:8880/apps/demo-backend:0.3.0
+        ports: [{ containerPort: 8080 }]
+        resources: { requests: { cpu: 50m, memory: 192Mi }, limits: { memory: 384Mi } }
+        readinessProbe: { httpGet: { path: /actuator/health/readiness, port: 8080 }, periodSeconds: 5 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: fe-client, namespace: drill }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: fe-client } }
+  template:
+    metadata: { labels: { app: fe-client } }
+    spec:
+      imagePullSecrets: [{ name: harbor-cred }]
+      containers:
+      - name: app
+        image: 10.50.16.2:8880/apps/demo-frontend:c5012262
+        ports: [{ containerPort: 8080 }]
+        resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 64Mi } }
+        readinessProbe: { httpGet: { path: /, port: 8080 }, periodSeconds: 5 }

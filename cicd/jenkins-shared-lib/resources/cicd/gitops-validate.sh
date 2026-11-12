@@ -12,7 +12,7 @@ helm()        { docker run --rm -u "$(id -u):$(id -g)" -e HOME=/tmp -v "$PWD:/w:
 kubeconform() { docker run --rm -u "$(id -u):$(id -g)" -v "$OUT:/out" -v kubeconform-cache:/cache "$KUBECONFORM_IMAGE" "$@"; }
 crane()       { docker run --rm --network host -u "$(id -u):$(id -g)" -v "$DOCKER_CONFIG:/cfg:ro" -e DOCKER_CONFIG=/cfg "$CRANE_IMAGE" "$@"; }
 docker volume create kubeconform-cache >/dev/null
-docker run --rm -v kubeconform-cache:/cache alpine chown "$(id -u):$(id -g)" /cache
+docker run --rm -v kubeconform-cache:/cache "$ALPINE_IMAGE" chown "$(id -u):$(id -g)" /cache
 
 files=(envs/*/*.yaml)
 [[ -e ${files[0]} ]] || { echo "Không có file envs/<env>/<svc>.yaml nào"; exit 1; }

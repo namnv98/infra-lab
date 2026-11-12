@@ -19,35 +19,43 @@ LUỒNG CI/CD — demo (GitLab namnv-group1 + Jenkins + Nexus + k3s/Argo CD)
   -> mỗi commit trong demo-gitops = 1 bản phát hành (code + khuôn), muốn biết môi trường đang chạy gì thì xem file này
 
 3. Luồng triển khai service (demo-backend, demo-frontend)
+Nhánh: feature/* --MR--> dev (môi trường dev) --MR--> main (đánh tag phát hành)
+
 dev (k8s, namespace demo-dev)
-1. dev merge code vào nhánh main -> gitlab gửi webhook sang jenkins
+1. dev merge code vào nhánh dev -> gitlab gửi webhook sang jenkins
 2. jenkins chạy test, build image, đặt tên theo id commit (vd: demo-backend:3c591f57) rồi đẩy lên nexus
-3. jenkins ghi tag mới vào repo gitops (envs/dev/<svc>.yaml, dòng image.tag) và push thẳng vào main
+3. jenkins ghi tag mới vào repo gitops (envs/dev/<svc>.yaml, dòng image.tag) và push thẳng vào main của demo-gitops
 4. argocd thấy gitops thay đổi -> lấy chart từ nexus + values trong envs/dev -> tự deploy lên dev
 -> nhánh khác / MR: jenkins chỉ test + build để kiểm tra, không push image, không deploy
 
+main (không deploy, chỉ là nơi chốt code để phát hành)
+1. dev ổn -> merge dev vào main
+2. jenkins kiểm tra image <commit> đã có chưa:
+   - merge fast-forward (commit main = commit dev): image đã build ở dev -> DÙNG LẠI, không build
+   - merge tạo merge commit (commit mới): test + build + push image <commit mới>
+-> nên merge fast-forward (GitLab: Settings > Merge requests > Fast-forward merge) để UAT/prod chạy đúng image đã test ở dev
+
 uat (k8s, namespace demo-staging)
-1. dev test ổn trên dev -> tạo tag trên commit đó, dạng vX.Y.Z-rc.N, vd: v0.1.0-rc.1 -> gitlab gửi webhook sang jenkins
+1. đã merge dev vào main -> tạo tag phát hành trên commit của main, dạng vX.Y.Z, vd: v0.1.0 -> gitlab gửi webhook sang jenkins
+-> jenkins kiểm tra commit phải nằm trên main (hoặc hotfix/*, release/*), tag trên dev / nhánh khác -> build LỖI
 -> jenkins chỉ build tag tạo trong vòng 1 ngày
-2. jenkins KHÔNG build lại: lấy image đã build ở dev (demo-backend:<commit>) gắn thêm tên 0.1.0-rc.1 rồi đẩy lên nexus
+2. jenkins KHÔNG build lại: lấy image demo-backend:<commit> (build ở dev hoặc main) gắn thêm tên 0.1.0 trên nexus
 -> cùng 1 image (cùng digest) với bản đã chạy ở dev
--> commit chưa qua main (chưa có image <commit>) -> build LỖI, không tự build lại
+-> commit chưa có image <commit> -> build LỖI, không tự build lại
 3. jenkins ghi version mới vào repo gitops (envs/staging) và push thẳng
 4. argocd thấy gitops thay đổi -> lấy chart từ nexus + values trong envs/staging -> tự deploy lên uat
--> UAT lỗi thì sửa code, merge main, đánh tag rc tiếp theo (v0.1.0-rc.2) trên commit mới
+5. cùng build đó jenkins mở luôn merge request lên prod (xem phần prod) - CHƯA merge
+-> UAT lỗi thì sửa code, merge dev (lên dev), merge main, đánh tag version mới (v0.1.1) trên main -> uat lên bản mới, MR prod bị ĐÈ bằng bản mới
 
 prod (k8s, namespace demo-production)
-1. uat deploy xong và chạy ổn
-2. tạo tag bản chính thức vX.Y.Z trên ĐÚNG commit đã qua uat, vd: v0.1.0 (cùng commit với v0.1.0-rc.2) -> webhook sang jenkins
--> jenkins kiểm tra commit đó phải có tag v0.1.0-rc.N, không có -> build LỖI (chưa qua uat thì không lên prod)
-3. jenkins KHÔNG build lại: gắn thêm tên 0.1.0 cho image <commit> rồi đẩy lên nexus
-4. jenkins mở merge request lên prod: nhánh promote/production-<svc> (chỉ sửa envs/production/<svc>.yaml)
+1. nhánh promote/production-<svc> (chỉ sửa envs/production/<svc>.yaml) do jenkins mở ở bước uat 5, cùng image 0.1.0
 -> mỗi service chỉ có 1 MR prod: phát hành bản mới khi MR cũ chưa merge -> MR đó được ĐÈ bằng bản mới (không merge nhầm bản cũ)
-5. người triển khai vào gitlab, xem và merge MR
+2. uat deploy xong và chạy ổn -> người triển khai vào gitlab, xem và merge MR
+-> uat chưa ổn thì KHÔNG merge (đây là cổng duyệt lên prod)
 -> dùng đúng image đang chạy ở uat, không build lại
 -> nên bật protected branch cho main của demo-gitops để chỉ người có quyền được merge (CHƯA bật)
-6. argocd báo app <svc>-production OutOfSync nhưng không tự deploy (prod tắt auto sync)
-7. khi muốn lên prod, người có quyền vào argocd xem diff, bấm sync
+3. argocd báo app <svc>-production OutOfSync nhưng không tự deploy (prod tắt auto sync)
+4. khi muốn lên prod, người có quyền vào argocd xem diff, bấm sync
 
 4. Luồng helm chart (khi sửa khuôn deploy: probe, resource, volume, ingress, khung file config...)
 -> sửa code service KHÔNG cần build lại chart
@@ -62,11 +70,11 @@ prod (k8s, namespace demo-production)
 4b. Hotfix (prod lỗi, main đã có code mới chưa phát hành được)
 1. tạo nhánh hotfix từ đúng bản đang chạy prod: git checkout -b hotfix/0.2.2 v0.2.1
 2. sửa lỗi, commit, push nhánh hotfix/0.2.2 -> jenkins test, build, push image <commit>
--> KHÔNG deploy dev (dev đang chạy code mới của main)
-3. tạo tag v0.2.2-rc.1 trên nhánh hotfix -> staging (kiểm tra nhanh lỗi đã hết)
--> staging bị đè bản đang test dở của version sau; hotfix xong đánh lại / chạy lại tag rc của version đó
-4. tạo tag v0.2.2 cùng commit -> MR promote/production-<svc> -> merge -> argocd bấm sync
-5. đưa bản sửa về main: merge hotfix/0.2.2 vào main (hoặc cherry-pick), rồi xoá nhánh hotfix
+-> KHÔNG deploy dev (dev đang chạy code mới của nhánh dev)
+3. tạo tag v0.2.2 trên nhánh hotfix -> staging + MR promote/production-<svc> (kiểm tra nhanh lỗi đã hết trên uat)
+-> staging bị đè bản đang test dở của version sau; hotfix xong chạy lại build tag của version đó trên jenkins
+4. uat ổn -> merge MR -> argocd bấm sync
+5. đưa bản sửa về: merge hotfix/0.2.2 vào main và dev (hoặc cherry-pick), rồi xoá nhánh hotfix
 -> nhánh release/* chạy giống hotfix/* (dùng khi muốn chốt bản phát hành trên nhánh riêng)
 -> khẩn cấp không kịp: revert / sửa tay envs/production về image cũ đã chạy ổn (qua MR) rồi bấm sync
 
@@ -106,6 +114,6 @@ prod : revert commit trong envs/production (hoặc sửa image.tag / chartVersio
 -> image và chart cũ vẫn còn trên nexus nên không phải build lại
 
 8. Thời gian
-- merge main -> chạy trên dev: ~1-2 phút (webhook + build ~40 giây + argocd nhận webhook + pod khởi động)
-- tag rc -> chạy trên uat: ~1 phút (không build lại)
+- merge dev -> chạy trên dev: ~1-2 phút (webhook + build ~40 giây + argocd nhận webhook + pod khởi động)
+- tag vX.Y.Z -> chạy trên uat + mở MR prod: ~1 phút (không build lại)
 - webhook tạo bằng scripts/gitlab-webhooks.sh; lỡ webhook thì jenkins quét lại sau tối đa 1 giờ, argocd sau 3 phút

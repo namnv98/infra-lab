@@ -4,14 +4,17 @@
  *   @Library('cicd-lib') _
  *   servicePipeline(name: 'demo-backend', mavenSettings: true)
  *
- * Build once: image chỉ build MỘT lần (ở main hoặc nhánh hotfix), các môi trường sau chỉ gắn thêm tên cho đúng image đó.
+ * Build once: image <commit> build MỘT lần, các môi trường sau chỉ gắn thêm tên cho đúng image đó.
  *   nhánh khác            : test → build image (không push, không deploy)
- *   main                  : test → build → push image <commit> → GitOps dev (commit envs/dev)
- *   hotfix/* , release/*  : test → build → push image <commit> (KHÔNG deploy dev) → đánh tag rc / release trên nhánh này
- *   tag vX.Y.Z-rc.N       : gắn tên X.Y.Z-rc.N cho image <commit> → GitOps staging (commit envs/staging)
- *   tag vX.Y.Z            : commit phải có tag vX.Y.Z-rc.N (đã qua staging) → gắn tên X.Y.Z → MR production (envs/production)
+ *   dev                   : test → build → push image <commit> → GitOps dev (push envs/dev)
+ *   main                  : nhận code từ dev. Image <commit> đã có (merge fast-forward) → dùng lại, không build;
+ *                           chưa có (merge commit) → test → build → push. KHÔNG deploy.
+ *   hotfix/* , release/*  : như main (build + push image <commit>, không deploy)
+ *   tag vX.Y.Z            : commit phải nằm trên main (hoặc hotfix/*, release/*) → gắn tên X.Y.Z cho image <commit>
+ *                           → GitOps staging (push envs/staging) + MR production (envs/production)
+ *                           UAT ổn mới merge MR production; UAT lỗi → sửa ở dev, merge main, tag version mới (MR prod bị đè)
  *   tag khác              : chỉ test + build
- * Tag rc / release trên commit chưa có image → build lỗi (không tự build lại).
+ * Tag trên commit chưa có image → build lỗi (không tự build lại).
  * Test / build chỉ dùng credential Nexus CHỈ ĐỌC; credential ghi chỉ dùng khi push image.
  *
  * Tham số: name (bắt buộc); mavenSettings false (docker build nhận settings.xml Nexus qua BuildKit secret);
@@ -23,14 +26,15 @@ def call(Map cfg) {
     def image = "${c.registry}/${c.name}"
     def tagName = env.TAG_NAME ?: ''
     def branch = env.BRANCH_NAME ?: ''
-    def kind = tagName ==~ /^v\d+\.\d+\.\d+-rc\.\d+$/ ? 'rc'
-             : tagName ==~ /^v\d+\.\d+\.\d+$/          ? 'release'
-             : tagName                                ? 'other-tag'
-             : branch == c.releaseBranch              ? 'main'
-             : branch ==~ c.hotfixBranches            ? 'hotfix'
-             :                                          'branch'
-    def promote = kind in ['rc', 'release']        // chỉ gắn tên cho image có sẵn, không build
-    def publish = kind in ['main', 'hotfix']       // build xong thì push image <commit>
+    def kind = tagName ==~ /^v\d+\.\d+\.\d+$/ ? 'release'
+             : tagName                      ? 'other-tag'
+             : branch == c.devBranch        ? 'dev'
+             : branch == c.releaseBranch    ? 'main'
+             : branch ==~ c.hotfixBranches  ? 'hotfix'
+             :                                'branch'
+    def promote = kind == 'release'                    // chỉ gắn tên cho image có sẵn, không build
+    def publish = kind in ['dev', 'main', 'hotfix']    // build xong thì push image <commit>
+    def reuse = { env.REUSE == 'true' }                // main: image <commit> đã build ở dev → bỏ qua build
 
     def build = { Map b ->
         if (c.mavenSettings) {
@@ -55,18 +59,22 @@ def call(Map cfg) {
                         env.SHA = sh(script: 'git rev-parse --short=8 HEAD', returnStdout: true).trim()
                         env.TAG = promote ? tagName.substring(1) : env.SHA
                         echo "${c.name}: ${kind} — ${tagName ?: branch} — commit ${env.SHA} — image tag ${env.TAG}"
-                        if (kind == 'other-tag') echo "Tag ${tagName} không theo dạng vX.Y.Z hoặc vX.Y.Z-rc.N — chỉ test + build"
+                        if (kind == 'other-tag') echo "Tag ${tagName} không theo dạng vX.Y.Z — chỉ test + build"
+                        if (kind in ['main', 'hotfix']) {
+                            env.REUSE = dockerImageExists(image: image, tag: env.SHA) ? 'true' : 'false'
+                            if (reuse()) echo "Image ${image}:${env.SHA} đã build ở nhánh ${c.devBranch} — dùng lại, không build"
+                        }
                     }
                 }
             }
-            stage('Verify release candidate') {
-                when { expression { kind == 'release' } }
+            stage('Verify tag on main') {
+                when { expression { promote } }
                 steps {
                     script {
-                        def prefix = "${tagName}-rc."
-                        def rcs = commitTags("${prefix}*", c.gitCredentialsId).findAll { it.startsWith(prefix) && it.substring(prefix.length()) ==~ /\d+/ }
-                        if (!rcs) error("Commit ${env.SHA} chưa có tag ${tagName}-rc.N — bản phát hành phải là commit đã lên staging. Đánh tag rc trước.")
-                        echo "Commit ${env.SHA} đã lên staging với: ${rcs.join(', ')}"
+                        def on = branchesContainingHead(c.gitCredentialsId)
+                        def ok = on.findAll { it == c.releaseBranch || it ==~ c.hotfixBranches }
+                        if (!ok) error("Commit ${env.SHA} không nằm trên ${c.releaseBranch} (hay hotfix/*, release/*)${on ? ' — chỉ có ở: ' + on.join(', ') : ''}. Merge ${c.devBranch} → ${c.releaseBranch} rồi đánh tag trên ${c.releaseBranch}.")
+                        echo "Commit ${env.SHA} nằm trên: ${ok.join(', ')}"
                     }
                 }
             }
@@ -75,23 +83,23 @@ def call(Map cfg) {
                 steps { script { dockerRetag(image: image, from: env.SHA, to: env.TAG, credentialsId: c.registryCredentialsId) } }
             }
             stage('Test') {
-                when { expression { !promote } }
+                when { expression { !promote && !reuse() } }
                 steps { script { build(image: "${c.name}-test", tag: env.TAG, target: 'test', pull: true) } }
             }
             stage('Build image') {
-                when { expression { !promote } }
+                when { expression { !promote && !reuse() } }
                 steps { script { build(image: image, tag: env.TAG, buildArgs: [VERSION: env.TAG]) } }
             }
             stage('Push image') {
-                when { expression { publish } }
+                when { expression { publish && !reuse() } }
                 steps { script { dockerPush(image: image, tag: env.TAG, credentialsId: c.registryCredentialsId) } }
             }
             stage('GitOps: dev') {
-                when { expression { kind == 'main' && c.devEnv } }
+                when { expression { kind == 'dev' && c.devEnv } }
                 steps { script { gitops(c.devEnv, 'push') } }
             }
             stage('GitOps: staging') {
-                when { expression { kind == 'rc' && c.stagingEnv } }
+                when { expression { kind == 'release' && c.stagingEnv } }
                 steps { script { gitops(c.stagingEnv, 'push') } }
             }
             stage('GitOps: production (MR)') {
@@ -109,18 +117,15 @@ def call(Map cfg) {
     }
 }
 
-/** Các tag trên remote (khớp pattern của git ls-remote) trỏ vào commit HEAD hiện tại. */
-private List commitTags(String pattern, String credentialsId) {
+/** Các nhánh trên remote chứa commit HEAD (để kiểm tra tag đánh trên main / hotfix). */
+private List branchesContainingHead(String credentialsId) {
     def out = ''
     withCredentials([sshUserPrivateKey(credentialsId: credentialsId, keyFileVariable: 'GIT_KEY')]) {
-        withEnv(["PATTERN=${pattern}"]) {
-            out = sh(returnStdout: true, script: '''
-                export GIT_SSH_COMMAND="ssh -i $GIT_KEY -o IdentitiesOnly=yes -o BatchMode=yes"
-                HEAD_SHA=$(git rev-parse HEAD)
-                # tag annotated có thêm dòng "<commit> refs/tags/x^{}" → so cả hai dạng
-                git ls-remote --tags origin "$PATTERN" | awk -v h="$HEAD_SHA" '$1 == h { sub("refs/tags/", "", $2); sub(/\\^\\{\\}$/, "", $2); print $2 }' | sort -u
-            ''').trim()
-        }
+        out = sh(returnStdout: true, script: '''
+            export GIT_SSH_COMMAND="ssh -i $GIT_KEY -o IdentitiesOnly=yes -o BatchMode=yes"
+            git fetch -q --no-tags origin '+refs/heads/*:refs/remotes/cicd-check/*'
+            git for-each-ref --contains HEAD --format='%(refname)' refs/remotes/cicd-check/ | sed 's#^refs/remotes/cicd-check/##'
+        ''').trim()
     }
     return out ? out.split('\n') as List : []
 }

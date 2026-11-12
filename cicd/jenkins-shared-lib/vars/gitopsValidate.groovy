@@ -9,7 +9,7 @@ def call(Map cfg = [:]) {
     withRegistryLogin(registry: c.registry, credentialsId: c.readCredentialsId) {
         withCredentials([usernamePassword(credentialsId: c.readCredentialsId, usernameVariable: 'NEXUS_USER', passwordVariable: 'NEXUS_PASS')]) {
             withEnv(["NEXUS_URL=${c.nexusUrl}", "REGISTRY=${c.registry}", "NAMESPACE_PREFIX=${c.gitopsNamespacePrefix}",
-                     "HELM_IMAGE=${c.helmImage}", "KUBECONFORM_IMAGE=${c.kubeconformImage}", "CRANE_IMAGE=${c.craneImage}",
+                     "HELM_IMAGE=${c.helmImage}", "KUBECONFORM_IMAGE=${c.kubeconformImage}", "CRANE_IMAGE=${c.craneImage}", "ALPINE_IMAGE=${c.alpineImage}",
                      "INSECURE=${c.registryInsecure ? '--insecure' : ''}"]) {
                 sh 'bash "$WORKSPACE@tmp/gitops-validate.sh"'
             }

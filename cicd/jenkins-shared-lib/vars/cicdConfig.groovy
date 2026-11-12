@@ -12,22 +12,27 @@ def call() {
         readCredentialsId    : 'nexus-read',                                   // CHỈ ĐỌC maven-public — dùng khi build / test (cả nhánh lạ)
 
         // GitLab
-        gitCredentialsId     : 'gitlab-app-ssh',                               // SSH key đọc repo code (kiểm tra tag rc khi release)
+        gitCredentialsId     : 'gitlab-app-ssh',                               // SSH key đọc repo code (kiểm tra tag nằm trên main)
         gitopsRepo           : 'git@gitlab.com:namnv-group1/demo-gitops.git',  // repo GitOps
         gitopsCredentialsId  : 'gitlab-gitops-ssh',                            // SSH key ghi repo GitOps
         gitopsNamespacePrefix: 'demo-',                                        // namespace = <prefix><env> (khớp ApplicationSet)
 
         // Nhánh và môi trường
-        releaseBranch        : 'main',                          // main → image <commit> → dev
-        hotfixBranches       : /^(hotfix|release)\/.+$/,        // build + push image <commit>, KHÔNG deploy dev; đánh tag rc / release từ đây
+        devBranch            : 'dev',                           // dev → image <commit> → môi trường dev
+        releaseBranch        : 'main',                          // main: nhận code từ dev, không deploy; đánh tag vX.Y.Z ở đây (lib, chart: main vẫn là nhánh phát hành)
+        hotfixBranches       : /^(hotfix|release)\/.+$/,        // build + push image <commit>, KHÔNG deploy dev; đánh tag release từ đây
         devEnv               : 'dev',
-        stagingEnv           : 'staging',                       // tag vX.Y.Z-rc.N → image X.Y.Z-rc.N (cùng image của commit)
-        productionEnv        : 'production',                    // tag vX.Y.Z (commit đã có tag rc) → image X.Y.Z → MR; merge + Sync = deploy
+        stagingEnv           : 'staging',                       // tag vX.Y.Z → image X.Y.Z (cùng image của commit) → push thẳng
+        productionEnv        : 'production',                    // cùng tag vX.Y.Z → MR; UAT ổn thì merge + Sync = deploy
 
-        // Image công cụ (chạy trong container — máy Jenkins không cần cài)
-        mavenImage           : 'maven:3.9-eclipse-temurin-21',
-        helmImage            : 'alpine/helm:3.19.0',
-        craneImage           : 'gcr.io/go-containerregistry/crane:v0.20.3',
-        kubeconformImage     : 'ghcr.io/yannh/kubeconform:v0.6.7',
+        // Image công cụ (chạy trong container — máy Jenkins không cần cài). Kéo qua Nexus docker-group :8083
+        // (proxy Docker Hub / gcr.io / ghcr.io + docker-hosted) — không phụ thuộc Internet, không dính giới hạn pull Docker Hub.
+        // Docker trên máy Jenkins phải có 10.50.16.3:8083 trong insecure-registries và đã docker login (user chỉ đọc).
+        toolRegistry         : '10.50.16.3:8083',
+        mavenImage           : '10.50.16.3:8083/library/maven:3.9.9-eclipse-temurin-21',
+        helmImage            : '10.50.16.3:8083/alpine/helm:3.19.0',
+        craneImage           : '10.50.16.3:8083/go-containerregistry/crane:v0.20.3',
+        kubeconformImage     : '10.50.16.3:8083/yannh/kubeconform:v0.6.7',
+        alpineImage          : '10.50.16.3:8083/library/alpine:3.20',          // việc vặt: chown volume cache
     ]
 }

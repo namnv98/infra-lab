@@ -1,6 +1,6 @@
 /**
  * Cập nhật image tag / chartVersion của một app trong repo GitOps (envs/<env>/<app>.yaml) — xem resources/cicd/update-gitops.sh.
- *   gitopsUpdate(app: 'demo-backend', env: 'staging',    mode: 'push', tag: '1.4.0-rc.1')
+ *   gitopsUpdate(app: 'demo-backend', env: 'staging',    mode: 'push', tag: '1.4.0')
  *   gitopsUpdate(app: 'demo-backend', env: 'production', mode: 'mr',   tag: '1.4.0')   // nhánh promote/production-demo-backend + MR (bản mới đè MR đang mở)
  *   gitopsUpdate(kind: 'chart', app: 'demo-backend', env: 'dev', mode: 'push', tag: '0.8.0')   // chartVersion
  * repo / credentialsId mặc định lấy từ cicdConfig() (gitopsRepo / gitopsCredentialsId).

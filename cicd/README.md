@@ -38,16 +38,16 @@ dev push ─▶ GitLab namnv-group1/<repo> ──(webhook, quét dự phòng 1 g
 | Sự kiện | Jenkins | Môi trường |
 |---|---|---|
 | Push nhánh khác / MR | test + build image (không push) | — |
-| Merge vào `main` | test → build image `<commit>` → push Nexus → sửa `envs/dev/<svc>.yaml` | **dev** tự sync |
-| Tag `vX.Y.Z-rc.N` | **không build lại**: gắn tên `X.Y.Z-rc.N` cho image `<commit>` → sửa `envs/staging/` (commit chưa qua main → lỗi) | **staging (UAT)** tự sync |
-| Tag `vX.Y.Z` trên commit đã có tag rc | kiểm tra đã qua UAT → gắn tên `X.Y.Z` cho cùng image → mở / cập nhật MR `promote/production-<svc>` | — |
-| Merge MR *Promote production* | — | **production**: vào Argo CD xem diff, bấm **Sync** |
-| Push nhánh `hotfix/*` / `release/*` | test → build → push image `<commit>` (không deploy dev) — rồi đánh tag rc / release trên nhánh đó | — |
+| Merge vào `dev` | test → build image `<commit>` → push Nexus → sửa `envs/dev/<svc>.yaml` | **dev** tự sync |
+| Merge `dev` → `main` | image `<commit>` đã có (fast-forward) → dùng lại; chưa có (merge commit) → test → build → push. Không deploy | — |
+| Tag `vX.Y.Z` trên `main` | **không build lại**: kiểm tra commit nằm trên `main` → gắn tên `X.Y.Z` cho image `<commit>` → sửa `envs/staging/` + mở / cập nhật MR `promote/production-<svc>` (tag ngoài main / hotfix → lỗi) | **staging (UAT)** tự sync |
+| UAT ổn → merge MR *Promote production* | — | **production**: vào Argo CD xem diff, bấm **Sync** |
+| Push nhánh `hotfix/*` / `release/*` | test → build → push image `<commit>` (không deploy dev) — rồi đánh tag release trên nhánh đó | — |
 | Lib: merge `main` (pom `-SNAPSHOT`) / tag `vX.Y.Z` | `mvn clean deploy` → `maven-snapshots` / đặt version X.Y.Z → `maven-releases` | — |
 | Chart mới (`helm-charts`, tăng version) | đẩy lên Nexus → sửa `chartVersion` ở `envs/dev/` → mở MR staging + production | dev tự sync |
 
-- **Ví dụ lên UAT:** `git tag -a v1.4.0-rc.1 -m "…" <commit đã chạy ổn trên dev> && git push origin v1.4.0-rc.1`.
-- **Ví dụ lên prod:** UAT ổn → `git tag -a v1.4.0 -m "…" v1.4.0-rc.1^{} && git push origin v1.4.0` → merge MR `promote/production-<svc>` → Sync trên Argo CD.
+- **Nhánh:** `feature/*` → MR vào `dev` (deploy dev) → MR `dev` → `main` (nên bật *Fast-forward merge* để main dùng lại đúng image đã chạy ở dev) → đánh tag trên `main`.
+- **Ví dụ phát hành:** `git checkout main && git pull && git tag -a v1.4.0 -m "…" && git push origin v1.4.0` → UAT tự lên → UAT ổn thì merge MR `promote/production-<svc>` → Sync trên Argo CD. UAT lỗi: sửa ở `dev`, merge `main`, tag `v1.4.1` (MR prod được đè, không merge nhầm bản lỗi).
 - **Service mới:** repo source có Dockerfile (stage `test`) và `Jenkinsfile` với `servicePipeline(name: '<svc>')`; thêm chart `helm-charts/<svc>/`; thêm `demo-gitops/envs/{dev,staging,production}/<svc>.yaml` (ApplicationSet tự tạo app); tạo job Multibranch (bật build tag).
 - **Rollback:** revert commit trong `demo-gitops/envs/<env>/`. Production nhớ bấm Sync.
 

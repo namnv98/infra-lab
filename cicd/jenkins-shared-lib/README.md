@@ -14,7 +14,7 @@ mavenLibPipeline(name: 'demo-lib')
 
 | Hàm | Việc |
 |---|---|
-| `servicePipeline(...)` | Stage: Resolve version → Verify release candidate → Retag image → Test → Build image → Push image → GitOps: dev / staging / production (MR). Nhánh: test + build. `main`: push image `<commit>` → dev. `hotfix/*`, `release/*`: push image `<commit>`, không deploy. Tag `vX.Y.Z-rc.N`: gắn tên cho image `<commit>` (không build lại) → staging. Tag `vX.Y.Z` (commit phải có tag rc): gắn tên `X.Y.Z` → MR production. Tag trên commit chưa có image → lỗi |
+| `servicePipeline(...)` | Stage: Resolve version → Verify tag on main → Retag image → Test → Build image → Push image → GitOps: dev / staging / production (MR). Nhánh: test + build. `dev`: push image `<commit>` → môi trường dev. `main`, `hotfix/*`, `release/*`: image `<commit>` đã có thì dùng lại, chưa có thì build + push; không deploy. Tag `vX.Y.Z` (commit phải nằm trên main / hotfix / release): gắn tên `X.Y.Z` cho image `<commit>` (không build lại) → staging + MR production. Tag trên commit chưa có image → lỗi |
 | `mavenLibPipeline(...)` | Nhánh: `mvn clean verify`. `main`: pom SNAPSHOT → `mvn clean deploy` (maven-snapshots); không phải SNAPSHOT → chỉ verify. Tag `vX.Y.Z`: đặt version X.Y.Z → `mvn clean deploy` (maven-releases) |
 | `helmChartPipeline()` | Repo chart tập trung: lint; ở main phát hành version mới lên Nexus → nâng `chartVersion` dev, mở MR staging + production |
 | `gitopsPipeline()` | Repo GitOps: mọi nhánh chạy `gitopsValidate()` — MR promote biết hỏng trước khi merge, main phát hiện ngay commit làm hỏng môi trường |
@@ -23,6 +23,8 @@ mavenLibPipeline(name: 'demo-lib')
 | `gitopsUpdate(app, env, mode: push\|mr, tag, kind: image\|chart)` | Sửa đúng khoá `image.tag` / `chartVersion` trong `envs/<env>/<app>.yaml` của repo GitOps. `push`: lên main (rebase + thử lại). `mr`: nhánh cố định `promote/<env>-<app>[-chart]`, mỗi env + app một MR, bản mới đè MR đang mở |
 | `dockerBuild(image, tag, target?, buildArgs?, secrets?, pull?)` | `docker build` qua BuildKit; `secrets` cho `RUN --mount=type=secret` |
 | `dockerPush(image, tag, credentialsId)` | push image |
+| `withToolRegistry { … }` | đăng nhập registry image công cụ (`toolRegistry`, Nexus :8083, user chỉ đọc) quanh các lệnh `docker run <maven/helm/alpine>` — không cần `docker login` tay trên máy Jenkins |
+| `dockerImageExists(image, tag)` | image đã có trên registry chưa (crane, credential chỉ đọc) |
 | `dockerRetag(image, from, to)` | gắn thêm tên cho image có sẵn **ngay trên registry** bằng crane (không kéo image về, giữ digest); không có image nguồn → lỗi rõ |
 | `withRegistryLogin(registry, credentialsId) { }` | đăng nhập registry trong `DOCKER_CONFIG` tạm riêng của build, xoá khi xong |
 | `withMavenSettings(credentialsId?) { path -> }` | `settings.xml` tạm: mirror → Nexus `maven-public`; mặc định credential **chỉ đọc** |

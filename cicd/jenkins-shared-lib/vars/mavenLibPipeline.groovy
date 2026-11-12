@@ -9,7 +9,7 @@
  *                  version không phải SNAPSHOT → chỉ verify (bản chính thức chỉ phát hành qua tag)
  *   tag vX.Y.Z   : đặt version = X.Y.Z (không sửa pom trên Git) → mvn clean deploy → maven-releases
  *                  (mỗi version chỉ phát hành được 1 lần — Nexus chặn ghi đè)
- * Maven chạy trong container (mavenImage); cache ~/.m2 dùng chung qua docker volume "jenkins-m2".
+ * Maven chạy trong container (mavenImage, kéo qua Nexus — withToolRegistry); cache ~/.m2 dùng chung qua docker volume "jenkins-m2".
  *
  * Tham số: name (bắt buộc); còn lại mặc định ở cicdConfig() (mavenImage, nexusUrl, registryCredentialsId, readCredentialsId, releaseBranch).
  */
@@ -23,10 +23,12 @@ def call(Map cfg) {
              :                                          'branch'
     def mvn = { String goals, String credentialsId ->
         withMavenSettings(credentialsId: credentialsId, nexusUrl: c.nexusUrl) { s ->
-            withEnv(["MVN_IMAGE=${c.mavenImage}", "MVN_SETTINGS=${s}", "MVN_GOALS=${goals}"]) {
-                sh '''docker run --rm -u "$(id -u):$(id -g)" -e MAVEN_CONFIG=/m2 -e HOME=/tmp \
-                        -v jenkins-m2:/m2 -v "$PWD":/src -v "$MVN_SETTINGS":/tmp/settings.xml:ro -w /src \
-                        "$MVN_IMAGE" mvn -B -ntp -U -s /tmp/settings.xml -Dmaven.repo.local=/m2/repository $MVN_GOALS'''
+            withToolRegistry {
+                withEnv(["MVN_IMAGE=${c.mavenImage}", "MVN_SETTINGS=${s}", "MVN_GOALS=${goals}"]) {
+                    sh '''docker run --rm -u "$(id -u):$(id -g)" -e MAVEN_CONFIG=/m2 -e HOME=/tmp \
+                            -v jenkins-m2:/m2 -v "$PWD":/src -v "$MVN_SETTINGS":/tmp/settings.xml:ro -w /src \
+                            "$MVN_IMAGE" mvn -B -ntp -U -s /tmp/settings.xml -Dmaven.repo.local=/m2/repository $MVN_GOALS'''
+                }
             }
         }
     }
@@ -42,8 +44,14 @@ def call(Map cfg) {
             stage('Prepare Maven cache') {
                 steps {
                     // volume mới tạo thuộc root → chuyển cho user Jenkins; chỉ chown khi chưa đúng chủ (chown -R cả cache mỗi build rất chậm)
-                    sh '''U=$(id -u); G=$(id -g); docker volume create jenkins-m2 >/dev/null
-                          docker run --rm -v jenkins-m2:/m2 alpine sh -c "mkdir -p /m2/repository && [ \\"\\$(stat -c %u:%g /m2/repository)\\" = $U:$G ] || chown -R $U:$G /m2"'''
+                    script {
+                        withToolRegistry {
+                            withEnv(["ALPINE_IMAGE=${c.alpineImage}"]) {
+                                sh '''U=$(id -u); G=$(id -g); docker volume create jenkins-m2 >/dev/null
+                                      docker run --rm -v jenkins-m2:/m2 "$ALPINE_IMAGE" sh -c "mkdir -p /m2/repository && [ \\"\\$(stat -c %u:%g /m2/repository)\\" = $U:$G ] || chown -R $U:$G /m2"'''
+                            }
+                        }
+                    }
                 }
             }
             stage('Resolve version') {

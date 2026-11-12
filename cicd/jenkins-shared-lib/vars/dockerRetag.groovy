@@ -1,6 +1,6 @@
 /**
  * Gắn thêm tag cho image đã có trên registry — KHÔNG build lại (build once, promote).
- *   dockerRetag(image: '10.50.16.3:8082/demo-backend', from: 'a1b2c3d4', to: '1.4.0-rc.1')
+ *   dockerRetag(image: '10.50.16.3:8082/demo-backend', from: 'a1b2c3d4', to: '1.4.0')
  * Dùng crane: gắn tên ngay trên registry (chỉ ghi manifest), không kéo image về máy Jenkins, giữ nguyên digest.
  * Image nguồn không có → dừng build với thông báo rõ (không tự build lại); lỗi khác (mạng, quyền) → báo đúng lỗi đó.
  */
@@ -24,6 +24,6 @@ def call(Map cfg) {
             ''')
         }
     }
-    if (rc == 2) error("Không có image ${cfg.image}:${cfg.from} trên registry — commit này chưa được build ở main (hoặc nhánh hotfix/release). Merge / push nhánh đó trước rồi mới đánh tag.")
+    if (rc == 2) error("Không có image ${cfg.image}:${cfg.from} trên registry — commit này chưa được build ở nhánh dev, main hoặc hotfix/release. Merge / push nhánh đó trước rồi mới đánh tag.")
     if (rc != 0) error("Gắn tên ${cfg.to} cho ${cfg.image}:${cfg.from} thất bại (xem lỗi ở trên)")
 }

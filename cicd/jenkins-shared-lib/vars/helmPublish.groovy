@@ -1,5 +1,5 @@
 /**
- * helm lint / package / push chart lên Nexus helm-hosted. Helm chạy trong container — Jenkins không cần cài helm.
+ * helm lint / package / push chart lên Nexus helm-hosted. Helm chạy trong container (image kéo qua Nexus, withToolRegistry) — Jenkins không cần cài helm.
  *   def published = helmPublish(charts: ['demo-backend', 'web-lib'], push: true)   // → [[name:'demo-backend', version:'0.2.0'], …]
  * - Chart có dependencies (vd. library chart qua file://) → helm dependency update trước (library được nhúng vào .tgz).
  * - Library chart (type: library): chỉ lint, không render.
@@ -7,6 +7,12 @@
  * Trả về danh sách chart **ứng dụng** vừa được đẩy mới (dùng để cập nhật repo GitOps).
  */
 def call(Map cfg) {
+    def published = []
+    withToolRegistry { published = publish(cfg) }
+    return published
+}
+
+private List publish(Map cfg) {
     def d = cicdConfig()
     def c = [helmImage: d.helmImage, helmRepo: "${d.nexusUrl}/repository/helm-hosted", credentialsId: d.registryCredentialsId, push: false] + cfg
     def helm = { String args -> sh "docker run --rm -u \$(id -u):\$(id -g) -e HOME=/tmp -v \"\$PWD\":/w -w /w ${c.helmImage} ${args}" }

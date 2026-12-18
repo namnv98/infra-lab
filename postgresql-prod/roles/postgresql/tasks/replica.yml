@@ -1,0 +1,68 @@
+---
+# Replica: clone từ primary bằng pg_basebackup qua slot riêng, rồi chạy ở chế độ standby.
+# Chỉ clone khi data dir trống (lần đầu) hoặc khi chủ động -e pg_replica_reclone=true.
+# Một replica đã được promote (có PG_VERSION, không có standby.signal) KHÔNG bao giờ bị clone đè tự động.
+
+- name: Current data directory state
+  ansible.builtin.stat:
+    path: "{{ pg_data_dir }}/PG_VERSION"
+  register: pg_replica_pgversion
+
+- name: Standby marker
+  ansible.builtin.stat:
+    path: "{{ pg_data_dir }}/standby.signal"
+  register: pg_replica_signal
+
+- name: Refuse to run as replica on a node that is not a standby
+  ansible.builtin.assert:
+    that: not pg_replica_pgversion.stat.exists or pg_replica_signal.stat.exists or pg_replica_reclone | bool
+    fail_msg: >-
+      {{ inventory_hostname }} nằm trong pg_replica nhưng data dir là một primary (không có standby.signal)
+      - có thể node này vừa được promote. Kiểm tra inventory. Muốn biến nó thành replica của
+      {{ pg_primary_host }} (XOÁ dữ liệu trên node này): -e pg_replica_reclone=true --limit {{ inventory_hostname }}
+    quiet: true
+
+- name: Clone from primary
+  when: not pg_replica_pgversion.stat.exists or pg_replica_reclone | bool
+  block:
+    - name: Stop PostgreSQL on replica
+      ansible.builtin.systemd_service:
+        name: "{{ pg_service }}"
+        state: stopped
+
+    - name: Empty data directory (reclone)
+      ansible.builtin.shell: |
+        set -eu
+        find {{ pg_data_dir | quote }} -mindepth 1 -delete
+        {% if pg_wal_dir %}find {{ pg_wal_dir | quote }} -mindepth 1 -delete{% endif %}
+      args:
+        executable: /bin/bash
+      changed_when: true
+
+    - name: pg_basebackup from {{ pg_primary_host }}
+      ansible.builtin.command:
+        argv: >-
+          {{ [pg_bin_dir ~ '/pg_basebackup',
+              '--dbname=host=' ~ (hostvars[pg_primary_host].ansible_host | default(pg_primary_host))
+                ~ ' port=' ~ pg_port ~ ' user=' ~ pg_replication_user ~ ' sslmode=' ~ pg_replication_sslmode
+                ~ ' application_name=' ~ inventory_hostname,
+              '--pgdata=' ~ pg_data_dir,
+              '--wal-method=stream', '--slot=' ~ pg_slot_name,
+              '--checkpoint=fast', '--no-password', '--progress', '--verbose']
+             + (['--waldir=' ~ pg_wal_dir] if pg_wal_dir else []) }}
+      become_user: postgres
+      register: pg_basebackup
+      changed_when: true
+      async: 86400          # DB lớn có thể clone nhiều giờ
+      poll: 15
+
+    - name: Mark as standby
+      ansible.builtin.file:
+        path: "{{ pg_data_dir }}/standby.signal"
+        state: touch
+        owner: postgres
+        group: postgres
+        mode: "0600"
+
+- name: Start / apply config on replica
+  ansible.builtin.include_tasks: start.yml

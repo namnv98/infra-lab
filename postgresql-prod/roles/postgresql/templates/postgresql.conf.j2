@@ -1,0 +1,9 @@
+# {{ ansible_managed }}
+# Nạp sau postgresql.conf (include_dir = 'conf.d'), ghi đè mặc định của Debian.
+# Sửa qua biến Ansible (pg_parameters), KHÔNG sửa tay ở đây và KHÔNG dùng ALTER SYSTEM
+# (postgresql.auto.conf thắng file này -> cấu hình trôi khỏi git).
+# Host: {{ inventory_hostname }} ({{ 'primary' if pg_is_primary else 'replica' }}),
+# RAM {{ ansible_facts['memtotal_mb'] }}MB, {{ ansible_facts['processor_vcpus'] | default('?') }} vCPU
+{% for key, value in pg_settings | dictsort %}
+{{ key }} = '{{ value | string | replace("'", "''") }}'
+{% endfor %}

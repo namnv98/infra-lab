@@ -1,0 +1,64 @@
+---
+# Thứ tự: kiểm tra -> OS -> gói -> cluster + cấu hình (chưa start) -> start primary -> role/DB/slot
+#         -> clone replica -> backup -> giám sát -> firewall -> xác minh.
+# Chạy lại bao nhiêu lần cũng được: không bao giờ xoá/khởi tạo lại data dir đang có dữ liệu
+# (ngoại trừ replica khi chủ động -e pg_replica_reclone=true).
+
+- name: Preflight
+  ansible.builtin.import_tasks: preflight.yml
+  tags: [always]
+
+- name: OS tuning
+  ansible.builtin.import_tasks: os.yml
+  when: pg_os_tuning | bool
+  tags: [os]
+
+- name: Install packages
+  ansible.builtin.import_tasks: install.yml
+  tags: [install]
+
+- name: Create cluster
+  ansible.builtin.import_tasks: cluster.yml
+  tags: [cluster]
+
+- name: TLS
+  ansible.builtin.import_tasks: tls.yml
+  tags: [tls, config]
+
+- name: Configuration
+  ansible.builtin.import_tasks: config.yml
+  tags: [config]
+
+- name: pgBackRest config
+  ansible.builtin.import_tasks: backup_config.yml
+  when: pgbackrest_enabled | bool
+  tags: [backup]
+
+- name: Primary
+  ansible.builtin.import_tasks: primary.yml
+  when: pg_is_primary
+  tags: [primary, users]
+
+- name: Replica
+  ansible.builtin.import_tasks: replica.yml
+  when: pg_is_replica
+  tags: [replica]
+
+- name: pgBackRest stanza + schedule
+  ansible.builtin.import_tasks: backup.yml
+  when: pgbackrest_enabled | bool
+  tags: [backup]
+
+- name: Monitoring
+  ansible.builtin.import_tasks: monitoring.yml
+  when: pg_exporter_enabled | bool
+  tags: [monitoring]
+
+- name: Firewall
+  ansible.builtin.import_tasks: firewall.yml
+  when: pg_firewall_manage | bool
+  tags: [firewall]
+
+- name: Verify
+  ansible.builtin.import_tasks: verify.yml
+  tags: [verify]

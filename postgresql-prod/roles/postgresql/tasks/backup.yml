@@ -1,0 +1,103 @@
+---
+- name: Stanza, check, first backup (primary)
+  when: pg_is_primary
+  become_user: postgres
+  block:
+    - name: Create stanza (idempotent)
+      ansible.builtin.command: pgbackrest --stanza={{ pgbackrest_stanza }} stanza-create
+      register: pgbr_stanza
+      changed_when: "'already exists' not in pgbr_stanza.stdout"
+
+    - name: Check that WAL archiving into the repository works
+      ansible.builtin.command: pgbackrest --stanza={{ pgbackrest_stanza }} check
+      changed_when: false
+
+    - name: Backups already in the repository
+      ansible.builtin.command: pgbackrest --stanza={{ pgbackrest_stanza }} --output=json info
+      register: pgbr_info
+      changed_when: false
+
+    - name: First full backup
+      ansible.builtin.command: pgbackrest --stanza={{ pgbackrest_stanza }} --type=full backup
+      when:
+        - pgbackrest_initial_backup | bool
+        - (pgbr_info.stdout | from_json)[0].backup | length == 0
+      async: 86400
+      poll: 30
+
+- name: Backup wrapper (skips on standbys, so the schedule can live on every node and follow failover)
+  ansible.builtin.copy:
+    dest: /usr/local/bin/pgbackrest-scheduled
+    mode: "0755"
+    content: |
+      #!/bin/bash
+      # Managed by Ansible. Usage: pgbackrest-scheduled full|diff|incr
+      set -euo pipefail
+      type=$1
+      in_recovery=$(psql -h {{ pg_socket_dir }} -p {{ pg_port }} -XAtc 'select pg_is_in_recovery()')
+      if [ "$in_recovery" = "t" ]; then
+        echo "standby: skip $type backup"; exit 0
+      fi
+      rc=0
+      pgbackrest --stanza={{ pgbackrest_stanza }} --type="$type" backup || rc=$?
+      # Metric cho node_exporter textfile collector (nếu có) -> cảnh báo backup hỏng/quá hạn
+      dir=/var/lib/prometheus/node-exporter
+      if [ -d "$dir" ] && [ -w "$dir" ]; then
+        tmp=$(mktemp "$dir/.pgbackrest.XXXX")
+        {
+          echo "pgbackrest_last_run_exit_code{type=\"$type\"} $rc"
+          echo "pgbackrest_last_run_timestamp_seconds{type=\"$type\"} $(date +%s)"
+          [ $rc -eq 0 ] && echo "pgbackrest_last_success_timestamp_seconds{type=\"$type\"} $(date +%s)"
+        } > "$tmp"
+        chmod 0644 "$tmp"; mv "$tmp" "$dir/pgbackrest_$type.prom"
+      fi
+      exit $rc
+
+- name: systemd service for scheduled backups
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/pgbackrest-backup@.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=pgBackRest %i backup ({{ pgbackrest_stanza }})
+      After={{ pg_service }}.service
+      Requires={{ pg_service }}.service
+
+      [Service]
+      Type=oneshot
+      User=postgres
+      Group=postgres
+      ExecStart=/usr/local/bin/pgbackrest-scheduled %i
+      Nice=10
+      IOSchedulingClass=best-effort
+      IOSchedulingPriority=7
+  register: pgbr_service
+
+- name: systemd timers (full / diff)
+  ansible.builtin.copy:
+    dest: "/etc/systemd/system/pgbackrest-{{ item.type }}.timer"
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=pgBackRest {{ item.type }} backup schedule
+
+      [Timer]
+      OnCalendar={{ item.when }}
+      Persistent=true
+      RandomizedDelaySec=5min
+      Unit=pgbackrest-backup@{{ item.type }}.service
+
+      [Install]
+      WantedBy=timers.target
+  loop:
+    - {type: full, when: "{{ pgbackrest_full_schedule }}"}
+    - {type: diff, when: "{{ pgbackrest_diff_schedule }}"}
+  register: pgbr_timers
+
+- name: Timers enabled
+  ansible.builtin.systemd_service:
+    name: "pgbackrest-{{ item }}.timer"
+    enabled: true
+    state: started
+    daemon_reload: "{{ pgbr_service.changed or pgbr_timers.changed }}"
+  loop: [full, diff]

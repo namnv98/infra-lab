@@ -1,0 +1,62 @@
+---
+# Start cluster (nếu chưa chạy), áp config mới bằng reload, xử lý tham số cần restart.
+- name: Cluster state before start
+  ansible.builtin.command: pg_lsclusters -h {{ pg_version }} {{ pg_cluster }}
+  register: pg_ls_before
+  changed_when: false
+
+- name: Start PostgreSQL
+  ansible.builtin.systemd_service:
+    name: "{{ pg_service }}"
+    state: started
+  register: pg_started
+
+- name: Wait until PostgreSQL accepts connections
+  ansible.builtin.command: pg_isready -h {{ pg_socket_dir }} -p {{ pg_port }} -t 5
+  register: pg_ready
+  until: pg_ready.rc == 0
+  retries: 60
+  delay: 5
+  changed_when: false
+
+- name: Reload to apply changed configuration
+  ansible.builtin.command: pg_ctlcluster {{ pg_version }} {{ pg_cluster }} reload
+  when:
+    - "'online' in pg_ls_before.stdout"
+    - (pg_conf_tpl is changed) or (pg_hba_tpl is changed) or (pg_tls_copy is changed) or (pg_tls_gen is changed)
+  register: pg_reloaded
+
+- name: Give the postmaster time to re-read its files (reload is asynchronous)
+  ansible.builtin.wait_for:
+    timeout: 3
+  when: pg_reloaded is changed
+
+- name: Parameters waiting for a restart
+  ansible.builtin.command:
+    argv: [psql, -h, "{{ pg_socket_dir }}", -p, "{{ pg_port }}", -XAtc, "select string_agg(name, ', ') from pg_settings where pending_restart"]
+  become_user: postgres
+  register: pg_pending_restart
+  changed_when: false
+
+- name: Restart to apply {{ pg_pending_restart.stdout }}
+  ansible.builtin.systemd_service:
+    name: "{{ pg_service }}"
+    state: restarted
+  when: pg_pending_restart.stdout | trim | length > 0 and pg_allow_restart | bool
+  register: pg_restarted
+
+- name: Wait after restart
+  ansible.builtin.command: pg_isready -h {{ pg_socket_dir }} -p {{ pg_port }} -t 5
+  register: pg_ready2
+  until: pg_ready2.rc == 0
+  retries: 60
+  delay: 5
+  changed_when: false
+  when: pg_restarted is changed
+
+- name: Restart needed
+  ansible.builtin.debug:
+    msg: >-
+      CẦN RESTART để áp dụng: {{ pg_pending_restart.stdout }}. Restart vào giờ bảo trì
+      (replica trước, primary sau): ansible-playbook site.yml -e pg_allow_restart=true --limit <host>
+  when: pg_pending_restart.stdout | trim | length > 0 and not pg_allow_restart | bool

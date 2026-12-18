@@ -1,0 +1,10 @@
+---
+# Cài / cập nhật cụm PostgreSQL. Chạy lại an toàn (idempotent).
+#   ansible-playbook site.yml --check --diff     # xem trước thay đổi
+#   ansible-playbook site.yml
+#   ansible-playbook site.yml --tags config      # chỉ cấu hình (reload)
+- name: PostgreSQL cluster
+  hosts: postgres
+  any_errors_fatal: true      # một node lỗi -> dừng cả cụm, tránh cụm nửa vời
+  roles:
+    - postgresql

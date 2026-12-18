@@ -1,0 +1,167 @@
+---
+- name: Start / apply config on primary
+  ansible.builtin.include_tasks: start.yml
+
+- name: Roles, databases, privileges, replication slots
+  become_user: postgres
+  # Với pg_sync_replication, commit chờ replica xác nhận. Lúc dựng cụm replica chưa tồn tại (hoặc đang chết)
+  # -> mọi lệnh quản trị sẽ treo vô hạn. Phiên của Ansible chỉ commit local (vẫn replicate bình thường).
+  environment:
+    PGOPTIONS: "-c synchronous_commit=local"
+  module_defaults:
+    group/community.postgresql.all:
+      login_unix_socket: "{{ pg_socket_dir }}"
+      login_port: "{{ pg_port }}"
+  block:
+    - name: Replication role
+      community.postgresql.postgresql_user:
+        name: "{{ pg_replication_user }}"
+        password: "{{ pg_replication_password }}"
+        role_attr_flags: LOGIN,REPLICATION,NOSUPERUSER,NOCREATEDB,NOCREATEROLE
+      no_log: true
+      when: pg_replica_hosts | length > 0
+
+    - name: Monitoring role (peer auth over the socket, no password)
+      community.postgresql.postgresql_user:
+        name: prometheus
+        role_attr_flags: LOGIN,NOSUPERUSER,NOCREATEDB,NOCREATEROLE
+      when: pg_exporter_enabled | bool
+
+    - name: Monitoring role is member of pg_monitor
+      community.postgresql.postgresql_membership:
+        target_roles: [prometheus]
+        memberships:
+          - groups: [pg_monitor]
+      when: pg_exporter_enabled | bool
+
+    - name: pg_stat_statements in the maintenance database (read by the exporter)
+      community.postgresql.postgresql_ext:
+        name: pg_stat_statements
+        login_db: postgres
+
+    - name: Physical replication slot per replica
+      community.postgresql.postgresql_slot:
+        name: "{{ hostvars[item].pg_slot_name }}"
+        slot_type: physical
+        immediately_reserve: true
+      loop: "{{ pg_replica_hosts }}"
+
+    # ---------------- Database: owner (DDL) + app (DML) ----------------
+    - name: Owner roles
+      community.postgresql.postgresql_user:
+        name: "{{ item.owner }}"
+        password: "{{ item.owner_password }}"
+        role_attr_flags: LOGIN,NOSUPERUSER,NOCREATEDB,NOCREATEROLE,NOREPLICATION
+        conn_limit: "{{ item.owner_connection_limit | default(10) }}"
+      loop: "{{ pg_databases }}"
+      loop_control:
+        label: "{{ item.owner }}"
+      no_log: true
+
+    - name: App roles
+      community.postgresql.postgresql_user:
+        name: "{{ item.app_user }}"
+        password: "{{ item.app_password }}"
+        role_attr_flags: LOGIN,NOSUPERUSER,NOCREATEDB,NOCREATEROLE,NOREPLICATION
+        conn_limit: "{{ item.app_connection_limit | default(-1) }}"
+      loop: "{{ pg_databases | selectattr('app_user', 'defined') }}"
+      loop_control:
+        label: "{{ item.app_user }}"
+      no_log: true
+
+    - name: Databases
+      community.postgresql.postgresql_db:
+        name: "{{ item.name }}"
+        owner: "{{ item.owner }}"
+        encoding: "{{ pg_encoding }}"
+        template: template0
+      loop: "{{ pg_databases }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Nobody connects by default (REVOKE ... FROM PUBLIC)
+      community.postgresql.postgresql_privs:
+        login_db: "{{ item.name }}"
+        type: database
+        objs: "{{ item.name }}"
+        roles: PUBLIC
+        privs: ALL
+        state: absent
+      loop: "{{ pg_databases }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Schema public owned by the owner role
+      community.postgresql.postgresql_schema:
+        login_db: "{{ item.name }}"
+        name: public
+        owner: "{{ item.owner }}"
+      loop: "{{ pg_databases }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Extensions
+      community.postgresql.postgresql_ext:
+        login_db: "{{ item.0.name }}"
+        name: "{{ item.1 }}"
+      loop: "{{ pg_databases | subelements('extensions', skip_missing=True) }}"
+      loop_control:
+        label: "{{ item.0.name }}: {{ item.1 }}"
+
+    - name: App role may connect
+      community.postgresql.postgresql_privs:
+        login_db: "{{ item.name }}"
+        type: database
+        objs: "{{ item.name }}"
+        privs: CONNECT
+        roles: "{{ item.app_user }}"
+      loop: "{{ pg_databases | selectattr('app_user', 'defined') }}"
+      loop_control:
+        label: "{{ item.app_user }}"
+
+    - name: App role may use schema objects (DML only)
+      community.postgresql.postgresql_privs:
+        login_db: "{{ item.0.name }}"
+        type: "{{ item.1.type }}"
+        objs: "{{ item.1.objs }}"
+        privs: "{{ item.1.privs }}"
+        roles: "{{ item.0.app_user }}"
+      loop: "{{ pg_databases | selectattr('app_user', 'defined') | product(_grants) | list }}"
+      loop_control:
+        label: "{{ item.0.app_user }}: {{ item.1.type }} {{ item.1.privs }}"
+      vars:
+        _grants:
+          - {type: schema, objs: public, privs: USAGE}
+          - {type: table, objs: ALL_IN_SCHEMA, privs: "SELECT,INSERT,UPDATE,DELETE"}
+          - {type: sequence, objs: ALL_IN_SCHEMA, privs: "USAGE,SELECT,UPDATE"}
+          - {type: function, objs: ALL_IN_SCHEMA, privs: EXECUTE}
+
+    # Bảng/sequence do owner tạo về sau (migration) tự cấp quyền cho app
+    - name: Default privileges for objects created later by the owner
+      community.postgresql.postgresql_privs:
+        login_db: "{{ item.0.name }}"
+        type: default_privs
+        schema: public
+        target_roles: "{{ item.0.owner }}"
+        objs: "{{ item.1.objs }}"
+        privs: "{{ item.1.privs }}"
+        roles: "{{ item.0.app_user }}"
+      loop: "{{ pg_databases | selectattr('app_user', 'defined') | product(_defaults) | list }}"
+      loop_control:
+        label: "{{ item.0.app_user }}: {{ item.1.objs }}"
+      vars:
+        _defaults:
+          - {objs: TABLES, privs: "SELECT,INSERT,UPDATE,DELETE"}
+          - {objs: SEQUENCES, privs: "USAGE,SELECT,UPDATE"}
+          - {objs: FUNCTIONS, privs: EXECUTE}
+
+    - name: Other roles (pg_users)
+      community.postgresql.postgresql_user:
+        name: "{{ item.name }}"
+        password: "{{ item.password | default(omit) }}"
+        role_attr_flags: "{{ item.role_attr_flags | default('LOGIN') }}"
+        conn_limit: "{{ item.connection_limit | default(-1) }}"
+      loop: "{{ pg_users }}"
+      loop_control:
+        label: "{{ item.name }}"
+      no_log: true

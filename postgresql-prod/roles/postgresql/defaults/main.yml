@@ -1,0 +1,130 @@
+---
+# ============================================================================
+# Phiên bản + đường dẫn (layout Debian/Ubuntu: pg_createcluster / pg_ctlcluster)
+# ============================================================================
+pg_version: 18
+pg_cluster: main
+# Tên định danh cụm (thư mục backup trên S3, nhãn giám sát). PHẢI khác nhau giữa các cụm dùng chung bucket.
+# Không dùng tên host: sau failover primary đổi host nhưng vẫn là cụm cũ.
+pg_cluster_name: "pg-{{ pg_cluster }}"
+pg_port: 5432
+pg_data_dir: "/var/lib/postgresql/{{ pg_version }}/{{ pg_cluster }}"
+# Đặt WAL ra đĩa riêng (vd /pgwal/{{ pg_version }}/{{ pg_cluster }}). "" = WAL nằm trong data dir.
+# Chỉ có tác dụng lúc tạo cluster lần đầu.
+pg_wal_dir: ""
+pg_conf_dir: "/etc/postgresql/{{ pg_version }}/{{ pg_cluster }}"
+pg_bin_dir: "/usr/lib/postgresql/{{ pg_version }}/bin"
+pg_service: "postgresql@{{ pg_version }}-{{ pg_cluster }}"
+pg_socket_dir: /var/run/postgresql
+
+# Collation C.UTF-8 (provider builtin, PG17+): không phụ thuộc glibc, nên nâng cấp OS không làm hỏng index.
+# Cần sắp xếp theo tiếng Việt thì dùng COLLATE ICU ở từng cột / câu query.
+pg_locale: C.UTF-8
+pg_encoding: UTF8
+
+# Nguồn gói. Máy không ra Internet: trỏ sang Nexus apt proxy (cùng format repo apt).
+pg_apt_repo_url: https://apt.postgresql.org/pub/repos/apt
+pg_apt_key_url: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+# Ghim bản minor (vd "18.7-1.pgdg24.04+5"). "" = bản mới nhất lúc cài; site.yml không tự nâng bản đã cài.
+pg_package_version: ""
+pg_extra_packages: []          # vd [postgresql-18-pgaudit, postgresql-18-pgvector]
+
+# ============================================================================
+# Mạng + bảo mật
+# ============================================================================
+pg_listen_addresses: "localhost,{{ ansible_facts['default_ipv4'].address }}"
+pg_allowed_client_cidrs: []    # BẮT BUỘC: dải IP app được kết nối
+pg_hba_require_ssl: true       # true: client ngoài phải dùng TLS (hostssl)
+pg_hba_extra: []               # dòng pg_hba thêm, vd: [{type: hostssl, db: camdo, user: report_ro, address: 10.1.1.5/32}]
+
+# TLS: không khai báo cert -> tự sinh self-signed trên từng host (mã hoá đường truyền, không xác thực server).
+# Có CA nội bộ: đặt đường dẫn file trên máy chạy ansible.
+pg_tls_cert_src: ""
+pg_tls_key_src: ""
+pg_tls_ca_src: ""
+
+# ufw: chỉ mở 5432 cho pg_allowed_client_cidrs + replica, SSH cho pg_ssh_allowed_cidrs
+pg_firewall_manage: true
+pg_ssh_port: 22
+pg_ssh_allowed_cidrs: [0.0.0.0/0]
+
+# ============================================================================
+# Replication (streaming, physical slot cho từng replica)
+# ============================================================================
+pg_replication_user: replicator
+pg_replication_password: ""    # BẮT BUỘC khi có replica (để trong vault)
+# require: mã hoá; verify-full: cần pg_tls_ca_src + cert có SAN đúng IP/hostname primary
+pg_replication_sslmode: require
+# true: commit chỉ trả về khi ít nhất 1 replica đã nhận WAL (không mất dữ liệu khi mất primary,
+# đổi lại chậm hơn và primary treo ghi nếu MỌI replica chết). Cần >= 1 replica.
+pg_sync_replication: false
+# Giới hạn WAL giữ lại cho slot: replica chết lâu thì slot bị vô hiệu thay vì làm đầy đĩa primary.
+pg_max_slot_wal_keep_size: 20GB
+# Ép clone lại replica (xoá data dir của replica!): -e pg_replica_reclone=true --limit <replica>
+pg_replica_reclone: false
+
+# ============================================================================
+# Tuning: tự tính theo RAM/CPU của host. Ghi đè từng giá trị bằng pg_parameters.
+# ============================================================================
+pg_max_connections: 200
+pg_storage: ssd                # ssd | hdd
+pg_shared_buffers_ratio: 0.25
+pg_work_mem_max_mb: 64
+pg_max_wal_size: 8GB
+pg_min_wal_size: 2GB
+pg_huge_pages: try             # try | on | off
+# Dành sẵn huge pages trong kernel khi shared_buffers >= 2GB (chỉ dùng cho host DB riêng)
+pg_os_reserve_hugepages: true
+# Tham số PostgreSQL tuỳ ý, thắng mọi giá trị tự tính. Vd {log_min_duration_statement: 500ms}
+pg_parameters: {}
+# Đổi tham số cần restart (shared_buffers, max_connections...) trên cluster đang chạy:
+# false = chỉ cảnh báo, tự restart vào giờ bảo trì; true = Ansible restart ngay.
+pg_allow_restart: false
+
+# ============================================================================
+# Database + role
+# ============================================================================
+pg_databases: []
+#  - name: camdo
+#    owner: camdo_owner           # DDL / migration
+#    owner_password: ...
+#    app_user: camdo_app          # chỉ DML
+#    app_password: ...
+#    app_connection_limit: 100    # tuỳ chọn
+#    extensions: [pg_stat_statements]
+pg_users: []                    # role khác: [{name: report_ro, password: ..., role_attr_flags: LOGIN, connection_limit: 5}]
+
+# ============================================================================
+# OS
+# ============================================================================
+pg_os_tuning: true
+pg_timezone: Asia/Ho_Chi_Minh   # timezone của PostgreSQL (log, now()::text); "" = theo OS
+
+# ============================================================================
+# Backup: pgBackRest (full + diff theo lịch, WAL archive liên tục -> PITR)
+# ============================================================================
+pgbackrest_enabled: true
+pgbackrest_stanza: "{{ pg_cluster }}"
+pgbackrest_repo_type: posix     # posix | s3. posix chỉ an toàn khi path là NFS/đĩa khác máy
+pgbackrest_repo_path: /var/lib/pgbackrest
+pgbackrest_s3_endpoint: ""
+pgbackrest_s3_bucket: ""
+pgbackrest_s3_region: us-east-1
+pgbackrest_s3_key: ""
+pgbackrest_s3_key_secret: ""
+pgbackrest_s3_uri_style: path   # MinIO dùng path
+pgbackrest_s3_verify_tls: true
+pgbackrest_s3_path: "/pgbackrest/{{ pg_cluster_name }}"
+pgbackrest_cipher_pass: ""      # BẮT BUỘC: mã hoá backup (aes-256-cbc)
+pgbackrest_retention_full: 4    # giữ 4 bản full (~4 tuần với lịch mặc định)
+pgbackrest_process_max: 2
+pgbackrest_full_schedule: "Sun *-*-* 01:00:00"
+pgbackrest_diff_schedule: "Mon..Sat *-*-* 01:00:00"
+pgbackrest_initial_backup: true # chạy 1 bản full ngay sau khi tạo stanza (nếu repo chưa có backup)
+
+# ============================================================================
+# Giám sát: prometheus-postgres-exporter (gói apt) chạy user prometheus, kết nối qua socket (peer)
+# ============================================================================
+pg_exporter_enabled: true
+pg_exporter_port: 9187
+pg_exporter_allowed_cidrs: []

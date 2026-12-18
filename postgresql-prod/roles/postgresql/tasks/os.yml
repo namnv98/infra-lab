@@ -1,0 +1,58 @@
+---
+- name: Time sync (chrony) - replication, log and backup timestamps depend on it
+  ansible.builtin.apt:
+    name: chrony
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Chrony running
+  ansible.builtin.systemd_service:
+    name: chrony
+    state: started
+    enabled: true
+
+- name: Kernel settings for a dedicated database host
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/60-postgresql.conf
+    reload: true
+  loop: "{{ _sysctl | dict2items }}"
+  vars:
+    _sysctl:
+      vm.swappiness: 1                      # chỉ swap khi sắp OOM
+      vm.dirty_background_bytes: 67108864   # flush sớm, đều (64MB) thay vì dồn cục làm checkpoint giật
+      vm.dirty_bytes: 536870912
+      vm.overcommit_memory: 0
+      vm.nr_hugepages: "{{ pg_hugepages_count }}"
+      net.ipv4.tcp_keepalive_time: 60       # phát hiện kết nối chết (qua NAT/LB) sau ~2 phút
+      net.ipv4.tcp_keepalive_intvl: 10
+      net.ipv4.tcp_keepalive_probes: 6
+
+- name: Disable transparent huge pages (causes latency spikes for PostgreSQL)
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/disable-thp.service
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Disable Transparent Huge Pages (PostgreSQL)
+      DefaultDependencies=no
+      After=sysinit.target local-fs.target
+      Before=postgresql.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/bin/sh -c 'echo never > /sys/kernel/mm/transparent_hugepage/enabled; echo never > /sys/kernel/mm/transparent_hugepage/defrag'
+
+      [Install]
+      WantedBy=basic.target
+  register: pg_thp_unit
+
+- name: THP service enabled and applied
+  ansible.builtin.systemd_service:
+    name: disable-thp
+    enabled: true
+    state: "{{ 'restarted' if pg_thp_unit.changed else 'started' }}"
+    daemon_reload: "{{ pg_thp_unit.changed }}"

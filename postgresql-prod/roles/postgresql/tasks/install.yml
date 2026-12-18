@@ -1,0 +1,60 @@
+---
+- name: Prerequisites
+  ansible.builtin.apt:
+    name: [ca-certificates, gnupg, curl, acl, python3-psycopg2]
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: PGDG signing key
+  ansible.builtin.get_url:
+    url: "{{ pg_apt_key_url }}"
+    dest: /usr/share/postgresql-common-pgdg.asc
+    mode: "0644"
+
+- name: PGDG repository
+  ansible.builtin.copy:
+    dest: /etc/apt/sources.list.d/pgdg.list
+    mode: "0644"
+    content: |
+      deb [signed-by=/usr/share/postgresql-common-pgdg.asc] {{ pg_apt_repo_url }} {{ ansible_facts['distribution_release'] }}-pgdg main
+  register: pg_repo
+
+- name: Refresh apt cache after adding the repository
+  ansible.builtin.apt:
+    update_cache: true
+  when: pg_repo.changed
+
+# postgresql-common mặc định tạo cluster "main" khi cài gói. Tắt để role tự tạo với tuỳ chọn
+# của mình (checksums, locale, waldir) - và để replica không bị tạo cluster rỗng.
+- name: postgresql-common config directory
+  ansible.builtin.file:
+    path: /etc/postgresql-common/createcluster.d
+    state: directory
+    mode: "0755"
+
+- name: Do not let the package create a default cluster
+  ansible.builtin.copy:
+    dest: /etc/postgresql-common/createcluster.d/00-ansible.conf
+    mode: "0644"
+    content: |
+      # Managed by Ansible
+      create_main_cluster = false
+
+- name: Hold back automatic restarts by unattended-upgrades (PostgreSQL is restarted only in maintenance windows)
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/51-postgresql-no-auto-upgrade
+    mode: "0644"
+    content: |
+      // Managed by Ansible: nâng PostgreSQL chủ động, không để unattended-upgrades restart DB giữa giờ
+      Unattended-Upgrade::Package-Blacklist { "postgresql-"; "libpq5"; "pgbackrest"; };
+
+- name: PostgreSQL {{ pg_version }}
+  ansible.builtin.apt:
+    name: >-
+      {{ ['postgresql-' ~ pg_version ~ (('=' ~ pg_package_version) if pg_package_version else ''),
+          'postgresql-client-' ~ pg_version ~ (('=' ~ pg_package_version) if pg_package_version else '')]
+         + (['pgbackrest'] if pgbackrest_enabled | bool else [])
+         + pg_extra_packages }}
+    state: present
+    install_recommends: false

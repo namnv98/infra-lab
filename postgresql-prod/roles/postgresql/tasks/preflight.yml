@@ -1,0 +1,116 @@
+---
+- name: Role of this host
+  ansible.builtin.set_fact:
+    pg_is_primary: "{{ inventory_hostname in groups['pg_primary'] | default([]) }}"
+    pg_is_replica: "{{ inventory_hostname in groups['pg_replica'] | default([]) }}"
+    pg_primary_host: "{{ groups['pg_primary'][0] }}"
+    pg_replica_hosts: "{{ groups['pg_replica'] | default([]) }}"
+
+- name: Check inventory and required variables
+  ansible.builtin.assert:
+    that:
+      - groups['pg_primary'] | default([]) | length == 1
+      - pg_is_primary or pg_is_replica
+      - not (pg_is_primary and pg_is_replica)
+      - ansible_facts['os_family'] == 'Debian'
+      - (ansible_facts['distribution'] == 'Ubuntu' and ansible_facts['distribution_major_version'] | int >= 22)
+        or (ansible_facts['distribution'] == 'Debian' and ansible_facts['distribution_major_version'] | int >= 12)
+      - pg_version | int >= 14
+      - pg_allowed_client_cidrs | length > 0
+      - pg_replica_hosts | length == 0 or pg_replication_password | length >= 16
+      - not pg_sync_replication or pg_replica_hosts | length > 0
+      - not pgbackrest_enabled or pgbackrest_cipher_pass | length >= 20
+      - pgbackrest_repo_type in ['posix', 's3']
+      - pgbackrest_repo_type != 's3' or ([pgbackrest_s3_endpoint, pgbackrest_s3_bucket, pgbackrest_s3_key, pgbackrest_s3_key_secret] | select('equalto', '') | list | length == 0)
+      - pg_storage in ['ssd', 'hdd']
+      - pg_huge_pages in ['try', 'on', 'off']
+    fail_msg: >-
+      Cấu hình chưa hợp lệ: cần đúng 1 host trong pg_primary, Ubuntu >= 22.04 / Debian >= 12, PG >= 14,
+      pg_allowed_client_cidrs không rỗng, pg_replication_password >= 16 ký tự khi có replica,
+      pgbackrest_cipher_pass >= 20 ký tự, đủ thông tin S3 khi repo_type=s3.
+    quiet: true
+
+- name: Check database definitions
+  ansible.builtin.assert:
+    that:
+      - item.name is match('^[a-z_][a-z0-9_]*$')
+      - item.owner is defined and item.owner_password | default('') | length >= 16
+      - item.app_user is not defined or item.app_password | default('') | length >= 16
+    fail_msg: "pg_databases[{{ item.name }}]: tên chỉ gồm a-z0-9_, owner/app phải có mật khẩu >= 16 ký tự"
+    quiet: true
+  loop: "{{ pg_databases }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Replica names usable as slot names
+  ansible.builtin.set_fact:
+    pg_slot_name: "{{ inventory_hostname | lower | regex_replace('[^a-z0-9_]', '_') }}"
+
+- name: Is a cluster already initialised here
+  ansible.builtin.stat:
+    path: "{{ pg_data_dir }}/PG_VERSION"
+  register: pg_version_file
+
+- name: Refuse to run over a cluster of a different major version
+  ansible.builtin.command: cat {{ pg_data_dir }}/PG_VERSION
+  register: pg_existing_version
+  changed_when: false
+  when: pg_version_file.stat.exists
+
+- name: Assert data directory version
+  ansible.builtin.assert:
+    that: pg_existing_version.stdout | trim == pg_version | string
+    fail_msg: "{{ pg_data_dir }} chứa cluster PG {{ pg_existing_version.stdout | trim }}, khác pg_version={{ pg_version }}. Nâng major phải làm bằng pg_upgrade, không qua role này."
+    quiet: true
+  when: pg_version_file.stat.exists
+
+- name: Filesystem holding the data directory
+  ansible.builtin.shell: |
+    set -o pipefail
+    d={{ pg_data_dir | quote }}
+    while [ ! -e "$d" ]; do d=$(dirname "$d"); done
+    findmnt -n -o TARGET -T "$d"
+  args:
+    executable: /bin/bash
+  register: pg_data_mount
+  changed_when: false
+
+- name: Warn when data lives on the root filesystem
+  ansible.builtin.debug:
+    msg: >-
+      CẢNH BÁO: {{ pg_data_dir }} nằm trên '/'. Prod nên mount đĩa riêng (XFS/ext4, noatime) cho
+      /var/lib/postgresql trước khi cài, để log/OS đầy đĩa không làm chết DB và ngược lại.
+  when: pg_data_mount.stdout | trim == '/'
+
+# ---------------------------------------------------------------------------
+# Tuning tự tính theo phần cứng (MB). Ghi đè từng tham số qua pg_parameters.
+# ---------------------------------------------------------------------------
+- name: Compute memory and parallelism settings
+  vars:
+    _mem: "{{ ansible_facts['memtotal_mb'] | int }}"
+    _cpu: "{{ ansible_facts['processor_vcpus'] | default(ansible_facts['processor_count']) | int }}"
+    _sb: "{{ (_mem | int * pg_shared_buffers_ratio | float) | int }}"
+  ansible.builtin.set_fact:
+    pg_tune_shared_buffers_mb: "{{ _sb | int }}"
+    pg_tune:
+      shared_buffers: "{{ _sb }}MB"
+      effective_cache_size: "{{ (_mem | int * 0.75) | int }}MB"
+      maintenance_work_mem: "{{ [(_mem | int / 16) | int, 2048] | min }}MB"
+      autovacuum_work_mem: "{{ [(_mem | int / 32) | int, 1024] | min }}MB"
+      # (RAM - shared_buffers) chia cho số kết nối x 3 node sort/hash mỗi query, kẹp trong [4, pg_work_mem_max_mb]
+      work_mem: "{{ [[((_mem | int - _sb | int) / (pg_max_connections | int * 3)) | int, 4] | max, pg_work_mem_max_mb | int] | min }}MB"
+      max_worker_processes: "{{ [_cpu | int, 8] | max }}"
+      max_parallel_workers: "{{ _cpu }}"
+      max_parallel_workers_per_gather: "{{ [[(_cpu | int / 2) | int, 1] | max, 4] | min }}"
+      max_parallel_maintenance_workers: "{{ [[(_cpu | int / 2) | int, 1] | max, 4] | min }}"
+      autovacuum_max_workers: "{{ 3 if _cpu | int < 8 else 5 }}"
+      random_page_cost: "{{ '1.1' if pg_storage == 'ssd' else '4' }}"
+      effective_io_concurrency: "{{ '200' if pg_storage == 'ssd' else '2' }}"
+      autovacuum_vacuum_cost_limit: "{{ '2000' if pg_storage == 'ssd' else '400' }}"
+
+- name: Huge pages to reserve (2MB pages, shared_buffers + ~8% overhead)
+  ansible.builtin.set_fact:
+    pg_hugepages_count: >-
+      {{ ((pg_tune_shared_buffers_mb | int * 1.08 + 64) / 2) | round(0, 'ceil') | int
+         if (pg_os_reserve_hugepages | bool and pg_huge_pages != 'off' and pg_tune_shared_buffers_mb | int >= 2048)
+         else 0 }}

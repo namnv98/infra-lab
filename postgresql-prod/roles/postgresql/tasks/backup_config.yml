@@ -1,0 +1,25 @@
+---
+- name: pgBackRest directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: postgres
+    group: postgres
+    mode: "0750"
+  loop: "{{ ['/etc/pgbackrest', '/var/log/pgbackrest', '/var/spool/pgbackrest']
+            + ([pgbackrest_repo_path] if pgbackrest_repo_type == 'posix' else []) }}"
+
+- name: pgbackrest.conf (contains the cipher passphrase -> 0640 postgres)
+  ansible.builtin.template:
+    src: pgbackrest.conf.j2
+    dest: /etc/pgbackrest/pgbackrest.conf
+    owner: postgres
+    group: postgres
+    mode: "0640"
+  no_log: true
+
+# Gói Debian kèm /etc/pgbackrest.conf; xoá để chỉ còn một nguồn cấu hình
+- name: Remove packaged legacy config
+  ansible.builtin.file:
+    path: /etc/pgbackrest.conf
+    state: absent

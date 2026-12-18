@@ -1,0 +1,57 @@
+---
+# Failover thủ công: promote một replica thành primary.
+#
+#   ansible-playbook playbooks/promote.yml -e new_primary=pg-02 -e confirm=yes
+#
+# TRƯỚC khi chạy: chắc chắn primary cũ đã CHẾT hoặc đã bị cô lập (tắt máy / chặn 5432),
+# nếu không sẽ có 2 primary cùng nhận ghi (split-brain).
+# SAU khi chạy:
+#   1. Trỏ ứng dụng sang primary mới (đổi DNS / IP / HAProxy).
+#   2. Sửa inventory: đưa new_primary vào pg_primary, primary cũ vào pg_replica.
+#   3. ansible-playbook site.yml   (tạo slot cho replica còn lại, cập nhật primary_conninfo)
+#   4. Dựng lại primary cũ thành replica khi nó sống lại:
+#        ansible-playbook site.yml -e pg_replica_reclone=true --limit <primary cũ>
+- name: Promote a replica
+  hosts: "{{ new_primary }}"
+  gather_facts: false
+  tasks:
+    - name: Safety checks
+      ansible.builtin.assert:
+        that:
+          - confirm | default('') == 'yes'
+          - new_primary in groups['pg_replica'] | default([])
+        fail_msg: "Cần -e confirm=yes và new_primary phải là một host trong pg_replica"
+        quiet: true
+
+    - name: Is it still a standby
+      ansible.builtin.command: psql -XAtc "select pg_is_in_recovery()"
+      become_user: postgres
+      register: in_recovery
+      changed_when: false
+
+    - name: Last WAL received / replayed (to judge possible data loss)
+      ansible.builtin.command: >-
+        psql -XAtc "select 'receive=' || coalesce(pg_last_wal_receive_lsn()::text,'-') ||
+                    ' replay=' || coalesce(pg_last_wal_replay_lsn()::text,'-') ||
+                    ' last_replayed_tx=' || coalesce(pg_last_xact_replay_timestamp()::text,'-')"
+      become_user: postgres
+      register: lsn
+      changed_when: false
+      when: in_recovery.stdout == 't'
+
+    - name: Show position
+      ansible.builtin.debug:
+        msg: "{{ lsn.stdout | default('already primary') }}"
+
+    - name: Promote
+      ansible.builtin.command: psql -XAtc "select pg_promote(wait => true, wait_seconds => 120)"
+      become_user: postgres
+      register: promoted
+      failed_when: promoted.stdout != 't'
+      when: in_recovery.stdout == 't'
+
+    - name: Done
+      ansible.builtin.debug:
+        msg: >-
+          {{ new_primary }} đã là PRIMARY. Làm tiếp: trỏ app sang node này, sửa inventory
+          (pg_primary={{ new_primary }}), chạy site.yml, rồi reclone primary cũ thành replica.

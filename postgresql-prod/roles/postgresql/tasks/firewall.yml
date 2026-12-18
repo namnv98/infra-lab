@@ -1,0 +1,43 @@
+---
+- name: ufw installed
+  ansible.builtin.apt:
+    name: ufw
+    state: present
+
+# SSH mở TRƯỚC khi bật ufw để không tự khoá mình ngoài
+- name: Allow SSH
+  community.general.ufw:
+    rule: allow
+    port: "{{ pg_ssh_port }}"
+    proto: tcp
+    src: "{{ item }}"
+    comment: ssh
+  loop: "{{ pg_ssh_allowed_cidrs }}"
+
+- name: Allow PostgreSQL from clients and cluster nodes
+  community.general.ufw:
+    rule: allow
+    port: "{{ pg_port }}"
+    proto: tcp
+    src: "{{ item }}"
+    comment: postgresql
+  loop: >-
+    {{ (pg_allowed_client_cidrs
+        + (groups['pg_primary'] + pg_replica_hosts) | map('extract', hostvars, 'ansible_host') | map('regex_replace', '$', '/32') | list
+        + (pg_users | map(attribute='allowed_cidrs') | select('defined') | flatten)
+        + (pg_hba_extra | map(attribute='address') | list)) | unique }}
+
+- name: Allow postgres_exporter from monitoring
+  community.general.ufw:
+    rule: allow
+    port: "{{ pg_exporter_port }}"
+    proto: tcp
+    src: "{{ item }}"
+    comment: postgres_exporter
+  loop: "{{ pg_exporter_allowed_cidrs if pg_exporter_enabled else [] }}"
+
+- name: Default deny incoming, allow outgoing, enable
+  community.general.ufw:
+    state: enabled
+    policy: deny
+    direction: incoming

@@ -1,0 +1,10 @@
+---
+# Chép thành vault.yml, điền giá trị rồi mã hoá:
+#   cp vault.yml.example vault.yml && ansible-vault encrypt vault.yml
+# Sinh mật khẩu: openssl rand -base64 32 | tr -d '/+=' | cut -c1-32
+vault_pg_replication_password: "CHANGE_ME"
+vault_pg_camdo_owner_password: "CHANGE_ME"
+vault_pg_camdo_app_password: "CHANGE_ME"
+vault_pgbackrest_cipher_pass: "CHANGE_ME"     # mất là KHÔNG restore được backup -> cất thêm 1 bản ngoài vault
+vault_pgbackrest_s3_key: "CHANGE_ME"
+vault_pgbackrest_s3_key_secret: "CHANGE_ME"

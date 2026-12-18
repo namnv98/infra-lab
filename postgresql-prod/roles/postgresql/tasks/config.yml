@@ -1,0 +1,112 @@
+---
+- name: Assemble PostgreSQL parameters (base < tuning < replication/backup < pg_parameters)
+  vars:
+    _base:
+      listen_addresses: "{{ pg_listen_addresses }}"
+      port: "{{ pg_port }}"
+      max_connections: "{{ pg_max_connections }}"
+      superuser_reserved_connections: 5
+      password_encryption: scram-sha-256
+      ssl: "on"
+      ssl_cert_file: "{{ pg_conf_dir }}/tls/server.crt"
+      ssl_key_file: "{{ pg_conf_dir }}/tls/server.key"
+      ssl_min_protocol_version: TLSv1.2
+      huge_pages: "{{ pg_huge_pages }}"
+      # WAL / checkpoint
+      wal_level: replica
+      wal_log_hints: "on"                 # cho phép pg_rewind primary cũ sau failover
+      wal_compression: "{{ 'zstd' if pg_version | int >= 15 else 'on' }}"
+      max_wal_size: "{{ pg_max_wal_size }}"
+      min_wal_size: "{{ pg_min_wal_size }}"
+      checkpoint_timeout: 15min
+      checkpoint_completion_target: "0.9"
+      wal_buffers: -1
+      # Replication
+      max_wal_senders: 10
+      max_replication_slots: 10
+      max_slot_wal_keep_size: "{{ pg_max_slot_wal_keep_size }}"
+      wal_keep_size: 1GB
+      hot_standby: "on"
+      hot_standby_feedback: "on"
+      # Giám sát / thống kê
+      shared_preload_libraries: pg_stat_statements
+      pg_stat_statements.max: 10000
+      pg_stat_statements.track: top
+      track_io_timing: "on"
+      track_functions: pl
+      # Logging (stderr -> /var/log/postgresql, logrotate của Debian)
+      log_line_prefix: "%m [%p] %q%u@%d app=%a client=%h "
+      log_min_duration_statement: 1s
+      log_checkpoints: "on"
+      log_connections: "on"
+      log_disconnections: "on"
+      log_lock_waits: "on"
+      log_temp_files: 0
+      log_autovacuum_min_duration: 10s
+      log_replication_commands: "on"
+      log_min_error_statement: error
+      # Autovacuum
+      autovacuum_naptime: 30s
+      autovacuum_vacuum_scale_factor: "0.05"
+      autovacuum_analyze_scale_factor: "0.02"
+      autovacuum_vacuum_cost_delay: 2ms
+      # An toàn: transaction bỏ treo giữ lock / chặn vacuum
+      idle_in_transaction_session_timeout: 10min
+      tcp_keepalives_idle: 60
+      tcp_keepalives_interval: 10
+      tcp_keepalives_count: 6
+      jit: "off"                           # OLTP: JIT thường làm query ngắn chậm đi
+    _tz: "{{ {'timezone': pg_timezone, 'log_timezone': pg_timezone} if pg_timezone else {} }}"
+    _sync: >-
+      {{ {'synchronous_standby_names': 'ANY 1 (' ~ (pg_replica_hosts | map('regex_replace', '^(.*)$', '"\1"') | join(', ')) ~ ')'}
+         if pg_sync_replication | bool else {'synchronous_standby_names': ''} }}
+    _archive: >-
+      {{ {'archive_mode': 'on',
+          'archive_command': 'pgbackrest --stanza=' ~ pgbackrest_stanza ~ ' archive-push %p',
+          'archive_timeout': '5min',
+          'restore_command': ('pgbackrest --stanza=' ~ pgbackrest_stanza ~ ' archive-get %f "%p"')
+                             if pgbackrest_repo_type == 's3' else ''}
+         if pgbackrest_enabled | bool else {'archive_mode': 'off'} }}
+    _replica: >-
+      {{ {'primary_conninfo': 'host=' ~ hostvars[pg_primary_host].ansible_host | default(pg_primary_host)
+            ~ ' port=' ~ pg_port ~ ' user=' ~ pg_replication_user
+            ~ ' application_name=' ~ inventory_hostname
+            ~ ' sslmode=' ~ pg_replication_sslmode
+            ~ ((' sslrootcert=' ~ pg_conf_dir ~ '/tls/ca.crt') if pg_tls_ca_src else '')
+            ~ ' keepalives_idle=60',
+          'primary_slot_name': pg_slot_name}
+         if pg_is_replica else {} }}
+  ansible.builtin.set_fact:
+    pg_settings: "{{ _base | combine(pg_tune, _tz, _sync, _archive, _replica, pg_parameters) }}"
+
+- name: conf.d/90-ansible.conf
+  ansible.builtin.template:
+    src: postgresql.conf.j2
+    dest: "{{ pg_conf_dir }}/conf.d/90-ansible.conf"
+    owner: postgres
+    group: postgres
+    mode: "0640"
+  register: pg_conf_tpl
+
+- name: pg_hba.conf
+  ansible.builtin.template:
+    src: pg_hba.conf.j2
+    dest: "{{ pg_conf_dir }}/pg_hba.conf"
+    owner: postgres
+    group: postgres
+    mode: "0640"
+  register: pg_hba_tpl
+
+# Replica đọc mật khẩu replication từ .pgpass (không để mật khẩu trong primary_conninfo / file config)
+- name: .pgpass for replication
+  ansible.builtin.copy:
+    dest: ~postgres/.pgpass
+    owner: postgres
+    group: postgres
+    mode: "0600"
+    content: |
+      {% for h in groups['pg_primary'] + pg_replica_hosts %}
+      {{ hostvars[h].ansible_host | default(h) }}:{{ pg_port }}:*:{{ pg_replication_user }}:{{ pg_replication_password }}
+      {% endfor %}
+  no_log: true
+  when: pg_replica_hosts | length > 0

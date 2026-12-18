@@ -1,0 +1,43 @@
+---
+# Giá trị riêng của môi trường prod. Mặc định + giải thích từng biến: roles/postgresql/defaults/main.yml
+# Bí mật (mật khẩu) nằm ở vault.yml cùng thư mục, mã hoá bằng ansible-vault.
+
+pg_version: 18
+pg_cluster_name: camdo-prod     # duy nhất cho mỗi cụm (thư mục backup trên S3)
+
+# Ai được kết nối tới PostgreSQL (app, k8s worker...). Ngoài dải này: pg_hba reject + ufw chặn.
+pg_allowed_client_cidrs:
+  - 10.8.8.0/24          # k8s worker prod (ví dụ)
+
+# Dải được SSH vào DB host (ufw). Để chặt, chỉ cho jump host / dải quản trị.
+pg_ssh_allowed_cidrs:
+  - 10.0.0.0/8
+
+pg_max_connections: 300
+
+# Database + role. Mỗi DB có 2 role:
+#   owner: sở hữu schema, chạy migration (DDL)
+#   app:   chỉ DML (SELECT/INSERT/UPDATE/DELETE), app dùng role này lúc chạy
+pg_databases:
+  - name: camdo
+    owner: camdo_owner
+    owner_password: "{{ vault_pg_camdo_owner_password }}"
+    app_user: camdo_app
+    app_password: "{{ vault_pg_camdo_app_password }}"
+    app_connection_limit: 150
+    extensions: [pg_stat_statements, pgcrypto]
+
+pg_replication_password: "{{ vault_pg_replication_password }}"
+
+# Backup: nên dùng S3 (MinIO) để còn backup khi mất hẳn máy primary.
+pgbackrest_repo_type: s3
+pgbackrest_s3_endpoint: minio.example.internal
+pgbackrest_s3_bucket: pg-backup
+pgbackrest_s3_region: us-east-1
+pgbackrest_s3_key: "{{ vault_pgbackrest_s3_key }}"
+pgbackrest_s3_key_secret: "{{ vault_pgbackrest_s3_key_secret }}"
+pgbackrest_cipher_pass: "{{ vault_pgbackrest_cipher_pass }}"
+
+# Prometheus scrape postgres_exporter :9187 từ dải này
+pg_exporter_allowed_cidrs:
+  - 10.0.20.10/32

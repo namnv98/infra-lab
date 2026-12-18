@@ -1,0 +1,48 @@
+---
+- name: Replication status on primary
+  ansible.builtin.command:
+    argv:
+      - psql
+      - -h
+      - "{{ pg_socket_dir }}"
+      - -p
+      - "{{ pg_port }}"
+      - -XAtF
+      - " | "
+      - -c
+      - >-
+        select application_name, client_addr, state, sync_state,
+               pg_size_pretty(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)) as replay_lag
+        from pg_stat_replication where state = 'streaming' order by 1
+  become_user: postgres
+  register: pg_repl
+  changed_when: false
+  until: pg_repl.stdout_lines | length >= pg_replica_hosts | length
+  retries: 12
+  delay: 5
+  when: pg_is_primary
+
+- name: Standby status on replica
+  ansible.builtin.command:
+    argv:
+      - psql
+      - -h
+      - "{{ pg_socket_dir }}"
+      - -p
+      - "{{ pg_port }}"
+      - -XAtc
+      - "select pg_is_in_recovery()::text || ' ' || coalesce((select status from pg_stat_wal_receiver), 'no-receiver')"
+  become_user: postgres
+  register: pg_standby
+  changed_when: false
+  until: pg_standby.stdout == 'true streaming'
+  retries: 12
+  delay: 5
+  when: pg_is_replica
+
+- name: Summary
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }}:
+      {{ ('PRIMARY, replica streaming: ' ~ (pg_repl.stdout_lines | join('; ') or 'none')) if pg_is_primary
+         else ('REPLICA ' ~ pg_standby.stdout) }}

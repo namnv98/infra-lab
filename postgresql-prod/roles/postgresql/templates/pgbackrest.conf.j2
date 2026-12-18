@@ -1,0 +1,48 @@
+# {{ ansible_managed }}
+[global]
+{% if pgbackrest_repo_type == 's3' %}
+repo1-type=s3
+repo1-path={{ pgbackrest_s3_path }}
+repo1-s3-endpoint={{ pgbackrest_s3_endpoint }}
+repo1-s3-bucket={{ pgbackrest_s3_bucket }}
+repo1-s3-region={{ pgbackrest_s3_region }}
+repo1-s3-key={{ pgbackrest_s3_key }}
+repo1-s3-key-secret={{ pgbackrest_s3_key_secret }}
+repo1-s3-uri-style={{ pgbackrest_s3_uri_style }}
+repo1-storage-verify-tls={{ 'y' if pgbackrest_s3_verify_tls else 'n' }}
+{% else %}
+repo1-type=posix
+repo1-path={{ pgbackrest_repo_path }}
+{% endif %}
+repo1-cipher-type=aes-256-cbc
+repo1-cipher-pass={{ pgbackrest_cipher_pass }}
+repo1-retention-full={{ pgbackrest_retention_full }}
+repo1-bundle=y
+repo1-block=y
+
+compress-type=zst
+compress-level=3
+process-max={{ pgbackrest_process_max }}
+start-fast=y
+delta=y
+
+# Đẩy WAL song song, không chặn postgres khi repo chậm
+archive-async=y
+spool-path=/var/spool/pgbackrest
+# Repo chết lâu: bỏ WAL thay vì làm đầy pg_wal và dừng primary (mất khả năng PITR trong khoảng đó, có cảnh báo log)
+archive-push-queue-max=16GiB
+
+log-level-console=info
+log-level-file=detail
+log-path=/var/log/pgbackrest
+
+[global:archive-push]
+process-max=2
+
+[global:archive-get]
+process-max=2
+
+[{{ pgbackrest_stanza }}]
+pg1-path={{ pg_data_dir }}
+pg1-port={{ pg_port }}
+pg1-socket-path={{ pg_socket_dir }}

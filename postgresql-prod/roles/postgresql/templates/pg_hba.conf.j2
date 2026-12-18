@@ -1,0 +1,41 @@
+# {{ ansible_managed }}
+# Dòng đầu tiên khớp sẽ quyết định. Mặc định cuối file: từ chối tất cả.
+{% set ssl = 'hostssl' if pg_hba_require_ssl else 'host' %}
+# TYPE    DATABASE        USER                ADDRESS                 METHOD
+
+# --- Local socket: superuser postgres + exporter chỉ qua peer (không mật khẩu, không đăng nhập từ xa)
+local     all             postgres                                    peer
+{% if pg_exporter_enabled %}
+local     all             prometheus                                  peer
+{% endif %}
+local     all             all                                         scram-sha-256
+host      all             all                 127.0.0.1/32            scram-sha-256
+host      all             all                 ::1/128                 scram-sha-256
+
+# --- Replication: chỉ từ các node trong cụm
+{% for h in groups['pg_primary'] + pg_replica_hosts %}
+hostssl   replication     {{ pg_replication_user }}          {{ hostvars[h].ansible_host | default(h) }}/32           scram-sha-256
+{% endfor %}
+
+# --- Không cho superuser đăng nhập qua mạng
+host      all             postgres            0.0.0.0/0               reject
+host      all             postgres            ::/0                    reject
+
+# --- Ứng dụng: chỉ DB của mình, chỉ từ dải cho phép
+{% for db in pg_databases %}
+{% for cidr in pg_allowed_client_cidrs %}
+{{ ssl }}   {{ db.name }}  {{ ([db.owner] + ([db.app_user] if db.app_user is defined else [])) | join(',') }}  {{ cidr }}  scram-sha-256
+{% endfor %}
+{% endfor %}
+{% for u in pg_users %}
+{% for cidr in u.allowed_cidrs | default(pg_allowed_client_cidrs) %}
+{{ ssl }}   {{ u.databases | default(['all']) | join(',') }}  {{ u.name }}  {{ cidr }}  scram-sha-256
+{% endfor %}
+{% endfor %}
+{% for r in pg_hba_extra %}
+{{ r.type | default(ssl) }}   {{ r.db }}  {{ r.user }}  {{ r.address }}  {{ r.method | default('scram-sha-256') }}
+{% endfor %}
+
+# --- Còn lại: từ chối
+host      all             all                 0.0.0.0/0               reject
+host      all             all                 ::/0                    reject

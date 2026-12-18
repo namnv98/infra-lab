@@ -1,0 +1,42 @@
+# Cho k3s pull image từ Nexus: ghi /etc/rancher/k3s/registries.yaml rồi restart k3s.
+# Restart từng node một (worker trước, master sau), chờ node Ready mới sang node kế.
+# Pod đang chạy không bị ảnh hưởng; restart master làm API gián đoạn ~20–30s.
+- name: k3s pulls images from Nexus
+  hosts: k3s_nodes
+  become: true
+  serial: 1
+  order: reverse_sorted          # k3s-worker-2, k3s-worker-1, k3s-master
+  tasks:
+    - name: k3s config dir (agent node có thể chưa có)
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        mode: "0755"
+
+    - name: registries.yaml
+      ansible.builtin.template:
+        src: templates/registries.yaml.j2
+        dest: /etc/rancher/k3s/registries.yaml
+        mode: "0600"
+      register: reg
+      no_log: true
+
+    - name: Restart k3s
+      ansible.builtin.systemd:
+        name: "{{ 'k3s' if k3s_role == 'server' else 'k3s-agent' }}"
+        state: restarted
+      when: reg is changed
+
+    - name: Wait until node is Ready
+      ansible.builtin.command: >
+        kubectl --kubeconfig {{ admin_kubeconfig }} wait node
+        --for=condition=Ready --timeout=180s
+        -l kubernetes.io/hostname={{ node_name | default(inventory_hostname) }}
+      delegate_to: localhost
+      become: false
+      changed_when: false
+      register: ready
+      retries: 12              # API master đang restart → kubectl lỗi tạm thời
+      delay: 10
+      until: ready is succeeded
+      when: reg is changed

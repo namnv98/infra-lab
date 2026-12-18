@@ -1,0 +1,10 @@
+# {{ ansible_managed }} — k3s/containerd pull image từ Nexus (HTTP + tài khoản chỉ-đọc)
+mirrors:
+  "{{ nexus_registry }}":
+    endpoint:
+      - "http://{{ nexus_registry }}"
+configs:
+  "{{ nexus_registry }}":
+    auth:
+      username: {{ nexus_pull_user }}
+      password: {{ nexus_pull_password }}

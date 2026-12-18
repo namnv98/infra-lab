@@ -1,0 +1,47 @@
+# Tạo ServiceAccount jenkins-deployer (quyền "edit" chỉ trong deploy_namespace) và kubeconfig cho Jenkins
+# → credentials/jenkins-deployer.kubeconfig (role jenkins đọc file này vào credential "k3s-deployer").
+- name: Jenkins deployer on k3s
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  environment:
+    KUBECONFIG: "{{ admin_kubeconfig | expanduser }}"
+  tasks:
+    - name: Apply namespace + SA + RoleBinding + token
+      ansible.builtin.command: kubectl apply -f -
+      args:
+        stdin: "{{ lookup('ansible.builtin.template', 'k8s/deployer.yaml.j2') }}"
+      register: applied
+      changed_when: "'created' in applied.stdout or 'configured' in applied.stdout"
+
+    - name: Wait for token
+      ansible.builtin.command: >
+        kubectl -n {{ deploy_namespace }} get secret jenkins-deployer-token -o jsonpath={.data.token}
+      register: tok
+      until: tok.stdout | length > 0
+      retries: 10
+      delay: 2
+      changed_when: false
+      no_log: true
+
+    - name: Cluster CA
+      ansible.builtin.command: >
+        kubectl -n {{ deploy_namespace }} get secret jenkins-deployer-token -o jsonpath={.data.ca\.crt}
+      register: ca
+      changed_when: false
+
+    - name: Credentials dir
+      ansible.builtin.file:
+        path: "{{ playbook_dir }}/credentials"
+        state: directory
+        mode: "0700"
+
+    - name: Write kubeconfig for Jenkins
+      ansible.builtin.template:
+        src: templates/kubeconfig.j2
+        dest: "{{ playbook_dir }}/credentials/jenkins-deployer.kubeconfig"
+        mode: "0600"
+      vars:
+        ca_data: "{{ ca.stdout }}"
+        sa_token: "{{ tok.stdout | b64decode }}"
+      no_log: true

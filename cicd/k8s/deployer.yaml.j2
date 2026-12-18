@@ -1,0 +1,35 @@
+# {{ ansible_managed }} — quyền deploy của Jenkins: chỉ trong namespace {{ deploy_namespace }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ deploy_namespace }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: jenkins-deployer
+  namespace: {{ deploy_namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: jenkins-deployer-edit
+  namespace: {{ deploy_namespace }}
+subjects:
+  - kind: ServiceAccount
+    name: jenkins-deployer
+    namespace: {{ deploy_namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: edit          # tạo/sửa Deployment, Service, ConfigMap... trong namespace; không đụng RBAC
+---
+# Token dài hạn cho SA (Secret kiểu service-account-token)
+apiVersion: v1
+kind: Secret
+metadata:
+  name: jenkins-deployer-token
+  namespace: {{ deploy_namespace }}
+  annotations:
+    kubernetes.io/service-account.name: jenkins-deployer
+type: kubernetes.io/service-account-token

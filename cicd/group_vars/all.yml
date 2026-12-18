@@ -1,0 +1,10 @@
+# Registry Docker trên Nexus (IP nội bộ, HTTP). Image: <nexus_registry>/<tên>:<tag>
+nexus_registry: 10.50.16.3:8082
+# Tài khoản chỉ-đọc cho k3s pull image (do nexus/ tạo; mật khẩu ở nexus/credentials/)
+nexus_pull_user: k3s-pull
+nexus_pull_password: "{{ lookup('ansible.builtin.file', playbook_dir ~ '/../nexus/credentials/nexus_user_k3s-pull') }}"
+
+# Deploy: Jenkins chỉ có quyền trong namespace này
+deploy_namespace: cicd-demo
+k3s_api_internal: https://10.50.0.4:6443          # Jenkins gọi API qua IP nội bộ
+admin_kubeconfig: ~/.kube/config-gcp               # kubeconfig admin trên máy chạy Ansible

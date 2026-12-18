@@ -1,0 +1,43 @@
+# Docker + kubectl cho node chạy job. Online (apt / dl.k8s.io); offline: bỏ qua.
+- name: Docker Engine
+  when: jenkins_build_docker and jenkins_install_source == 'online'
+  block:
+    - name: Install docker.io
+      ansible.builtin.apt:
+        name: docker.io
+        state: present
+
+    - name: Insecure registries (Nexus HTTP)
+      ansible.builtin.copy:
+        dest: /etc/docker/daemon.json
+        mode: "0644"
+        content: "{{ {'insecure-registries': jenkins_build_insecure_registries} | to_nice_json }}\n"
+      register: daemon_json
+
+    - name: Restart docker
+      ansible.builtin.systemd:
+        name: docker
+        state: restarted
+        enabled: true
+      when: daemon_json is changed
+
+    - name: User jenkins in group docker
+      ansible.builtin.user:
+        name: jenkins
+        groups: docker
+        append: true
+      register: docker_group
+
+    # Process Jenkins đang chạy chưa có group mới → controller phải restart (casc.yml)
+    - name: Flag restart (group membership changed)
+      ansible.builtin.set_fact:
+        jenkins_restart_needed: true
+      when: docker_group is changed and inventory_hostname in groups['jenkins_controller']
+
+- name: kubectl
+  ansible.builtin.get_url:
+    url: "https://dl.k8s.io/release/{{ jenkins_build_kubectl_version }}/bin/linux/amd64/kubectl"
+    checksum: "sha256:https://dl.k8s.io/release/{{ jenkins_build_kubectl_version }}/bin/linux/amd64/kubectl.sha256"
+    dest: /usr/local/bin/kubectl
+    mode: "0755"
+  when: jenkins_install_source == 'online'

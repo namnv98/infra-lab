@@ -1,0 +1,5 @@
+# OpenTofu/Terraform: provider tải lại bằng `tofu init`; state có thể chứa secret
+.terraform/
+*.tfstate
+*.tfstate.*
+__pycache__/

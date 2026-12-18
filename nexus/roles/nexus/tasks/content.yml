@@ -1,0 +1,104 @@
+# Repo Docker, role, user — tạo nếu chưa có (idempotent). Không sửa đối tượng đã tồn tại.
+- name: Active realms
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/realms/active"
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+  register: realms
+  no_log: true
+
+# Docker client (docker login / pull) cần Docker Bearer Token Realm
+- name: Enable Docker Bearer Token Realm
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/realms/active"
+    method: PUT
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    body_format: json
+    body: "{{ realms.json + ['DockerToken'] }}"
+    status_code: 204
+  when: nexus_docker_repos | length > 0 and 'DockerToken' not in realms.json
+  changed_when: true
+  no_log: true
+
+- name: Existing repositories
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/repositories"
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+  register: repos
+  no_log: true
+
+- name: Create Docker hosted repos
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/repositories/docker/hosted"
+    method: POST
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    body_format: json
+    body:
+      name: "{{ item.name }}"
+      online: true
+      storage: { blobStoreName: default, strictContentTypeValidation: true, writePolicy: ALLOW }
+      docker: { v1Enabled: false, forceBasicAuth: true, httpPort: "{{ item.http_port }}" }
+    status_code: 201
+  loop: "{{ nexus_docker_repos }}"
+  when: item.name not in (repos.json | map(attribute='name'))
+  changed_when: true
+
+- name: Existing roles
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/roles"
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+  register: roles
+  no_log: true
+
+- name: Create roles
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/roles"
+    method: POST
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    body_format: json
+    body: { id: "{{ item.id }}", name: "{{ item.id }}", description: "{{ item.description }}", privileges: "{{ item.privileges }}", roles: [] }
+  loop: "{{ nexus_roles }}"
+  when: item.id not in (roles.json | map(attribute='id'))
+  changed_when: true
+
+- name: Existing users
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/users"
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+  register: users
+  no_log: true
+
+- name: Create users
+  ansible.builtin.uri:
+    url: "{{ nexus_api }}/security/users"
+    method: POST
+    url_username: admin
+    url_password: "{{ nexus_admin_password }}"
+    force_basic_auth: true
+    body_format: json
+    body:
+      userId: "{{ item.id }}"
+      firstName: "{{ item.id }}"
+      lastName: service
+      emailAddress: "{{ item.id }}@nexus.local"
+      password: "{{ lookup('ansible.builtin.password', playbook_dir ~ '/credentials/nexus_user_' ~ item.id, length=24, chars=['ascii_letters', 'digits']) }}"
+      status: active
+      roles: "{{ item.roles }}"
+  loop: "{{ nexus_users }}"
+  loop_control: { label: "{{ item.id }}" }
+  when: item.id not in (users.json | map(attribute='userId'))
+  changed_when: true
+  no_log: true

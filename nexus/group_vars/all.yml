@@ -20,3 +20,21 @@ nexus_url: "http://{{ hostvars[groups['nexus'][0]].ansible_host }}:{{ nexus_http
 nexus_admin_password: "{{ lookup('ansible.builtin.password', playbook_dir ~ '/credentials/nexus_admin_password', length=24, chars=['ascii_letters', 'digits']) }}"
 nexus_anonymous_access: false          # true: cho phép kéo artifact không cần login
 nexus_accept_eula: true                # Community Edition bắt buộc chấp nhận EULA mới dùng được
+
+# --- Nội dung: repo / role / user (tạo nếu chưa có; không sửa cái đã tồn tại) ---
+# Repo Docker hosted: mỗi repo 1 port HTTP riêng (mở port này trong firewall)
+nexus_docker_repos:
+  - { name: docker-hosted, http_port: 8082 }
+
+nexus_roles:
+  - id: docker-push
+    description: Push/pull image vào docker-hosted (CI)
+    privileges: [nx-repository-view-docker-docker-hosted-*]
+  - id: docker-pull
+    description: Chỉ pull image từ docker-hosted (cluster)
+    privileges: [nx-repository-view-docker-docker-hosted-read, nx-repository-view-docker-docker-hosted-browse]
+
+# Mật khẩu tự sinh vào credentials/nexus_user_<id>
+nexus_users:
+  - { id: cicd, roles: [docker-push] }       # Jenkins push image
+  - { id: k3s-pull, roles: [docker-pull] }   # k3s pull image
